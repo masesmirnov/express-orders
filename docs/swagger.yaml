@@ -1,0 +1,259 @@
+basePath: /
+definitions:
+  handler.ErrorResponse:
+    properties:
+      code:
+        example: INVALID_STATUS_TRANSITION
+        type: string
+      error:
+        example: 'status transition is not allowed: from completed to processing'
+        type: string
+    type: object
+  handler.healthResponse:
+    properties:
+      status:
+        example: ok
+        type: string
+    type: object
+  order.CreateOrderInput:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/order.Item'
+        type: array
+    type: object
+  order.Item:
+    properties:
+      name:
+        example: Keyboard
+        type: string
+      price:
+        example: 500000
+        type: integer
+      quantity:
+        example: 1
+        type: integer
+    type: object
+  order.Order:
+    properties:
+      created_at:
+        example: "2026-12-03T10:15:00Z"
+        type: string
+      id:
+        example: 1
+        type: integer
+      items:
+        items:
+          $ref: '#/definitions/order.Item'
+        type: array
+      status:
+        allOf:
+        - $ref: '#/definitions/order.Status'
+        example: new
+      total_price:
+        example: 500000
+        type: integer
+    type: object
+  order.Status:
+    enum:
+    - new
+    - processing
+    - completed
+    - cancelled
+    type: string
+    x-enum-varnames:
+    - StatusNew
+    - StatusProcessing
+    - StatusCompleted
+    - StatusCancelled
+  order.StatusChange:
+    properties:
+      changed_at:
+        example: "2026-12-03T10:15:00Z"
+        type: string
+      status:
+        allOf:
+        - $ref: '#/definitions/order.Status'
+        example: new
+    type: object
+  order.UpdateStatusInput:
+    properties:
+      status:
+        allOf:
+        - $ref: '#/definitions/order.Status'
+        example: processing
+    type: object
+info:
+  contact: {}
+  description: 'Backend-сервис заказов: создание заказа, получение заказа и списка,
+    смена статуса и история статусов.'
+  title: Сервис заказов
+  version: "1.0"
+paths:
+  /api/v1/orders:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/order.Order'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: Получить список заказов
+      tags:
+      - orders
+    post:
+      consumes:
+      - application/json
+      description: Проверяет позиции, считает итоговую стоимость и создаёт заказ в
+        статусе new.
+      parameters:
+      - description: Позиции заказа
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/order.CreateOrderInput'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/order.Order'
+        "400":
+          description: Некорректный JSON или невалидные данные
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: Создать заказ
+      tags:
+      - orders
+  /api/v1/orders/{id}:
+    get:
+      parameters:
+      - description: Идентификатор заказа
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/order.Order'
+        "400":
+          description: Некорректный идентификатор
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "404":
+          description: Заказ не найден
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: Получить заказ
+      tags:
+      - orders
+  /api/v1/orders/{id}/history:
+    get:
+      parameters:
+      - description: Идентификатор заказа
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/order.StatusChange'
+            type: array
+        "400":
+          description: Некорректный идентификатор
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "404":
+          description: Заказ не найден
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: Получить историю статусов заказа
+      tags:
+      - orders
+  /api/v1/orders/{id}/status:
+    patch:
+      consumes:
+      - application/json
+      description: 'Допустимые переходы: new → processing, new → cancelled, processing
+        → completed, processing → cancelled.'
+      parameters:
+      - description: Идентификатор заказа
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Целевой статус
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/order.UpdateStatusInput'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/order.Order'
+        "400":
+          description: Некорректный JSON, идентификатор или статус
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "404":
+          description: Заказ не найден
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "409":
+          description: Недопустимый переход статуса
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: Изменить статус заказа
+      tags:
+      - orders
+  /health:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.healthResponse'
+      summary: Проверка доступности сервиса
+      tags:
+      - health
+swagger: "2.0"
