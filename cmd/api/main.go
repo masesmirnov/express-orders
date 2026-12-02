@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"os"
 
-	"example.com/order-service/internal/handler"
-	"example.com/order-service/internal/repository/memory"
-	"example.com/order-service/internal/service"
+	"github.com/masesmirnov/express-orders/internal/handler"
+	"github.com/masesmirnov/express-orders/internal/repository/memory"
+	"github.com/masesmirnov/express-orders/internal/service"
 )
 
 func main() {

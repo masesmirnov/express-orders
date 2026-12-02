@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"example.com/order-service/internal/order"
+	"github.com/masesmirnov/express-orders/internal/order"
 	"github.com/go-chi/chi/v5"
 )
 

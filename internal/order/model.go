@@ -1,6 +1,12 @@
 package order
 
-import "time"
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+	"time"
+)
 
 type Status string
 
@@ -11,24 +17,92 @@ const (
 	StatusCancelled  Status = "cancelled"
 )
 
+var transitions = map[Status][]Status{
+	StatusNew:        {StatusProcessing, StatusCancelled},
+	StatusProcessing: {StatusCompleted, StatusCancelled},
+}
+
+func (s Status) Valid() bool {
+	switch s {
+	case StatusNew, StatusProcessing, StatusCompleted, StatusCancelled:
+		return true
+	}
+	return false
+}
+
+func (s Status) CanTransitionTo(next Status) bool {
+	return slices.Contains(transitions[s], next)
+}
+
 type Item struct {
-	Name     string `json:"name"`
-	Quantity int    `json:"quantity"`
-	Price    int64  `json:"price"`
+	Name     string `json:"name" example:"Keyboard"`
+	Quantity int    `json:"quantity" example:"1"`
+	Price    int64  `json:"price" example:"500000"`
+}
+
+func (i Item) Validate() error {
+	if strings.TrimSpace(i.Name) == "" {
+		return fmt.Errorf("%w: item name is required", ErrInvalidOrder)
+	}
+	if i.Quantity <= 0 {
+		return fmt.Errorf("%w: quantity of %q must be greater than zero", ErrInvalidOrder, i.Name)
+	}
+	if i.Price <= 0 {
+		return fmt.Errorf("%w: price of %q must be greater than zero", ErrInvalidOrder, i.Name)
+	}
+	return nil
 }
 
 type StatusChange struct {
-	Status    Status    `json:"status"`
-	ChangedAt time.Time `json:"changed_at"`
+	Status    Status    `json:"status" example:"new"`
+	ChangedAt time.Time `json:"changed_at" example:"2026-12-03T10:15:00Z"`
 }
 
 type Order struct {
-	ID         int64          `json:"id"`
+	ID         int64          `json:"id" example:"1"`
 	Items      []Item         `json:"items"`
-	TotalPrice int64          `json:"total_price"`
-	Status     Status          `json:"status"`
-	CreatedAt  time.Time       `json:"created_at"`
+	TotalPrice int64          `json:"total_price" example:"500000"`
+	Status     Status         `json:"status" example:"new"`
+	CreatedAt  time.Time      `json:"created_at" example:"2026-12-03T10:15:00Z"`
 	History    []StatusChange `json:"-"`
+}
+
+func New(items []Item, now time.Time) (Order, error) {
+	if len(items) == 0 {
+		return Order{}, fmt.Errorf("%w: order must contain at least one item", ErrInvalidOrder)
+	}
+
+	var total int64
+	for _, item := range items {
+		if err := item.Validate(); err != nil {
+			return Order{}, err
+		}
+		if item.Price > (math.MaxInt64-total)/int64(item.Quantity) {
+			return Order{}, fmt.Errorf("%w: total price is too large", ErrInvalidOrder)
+		}
+		total += item.Price * int64(item.Quantity)
+	}
+
+	return Order{
+		Items:      slices.Clone(items),
+		TotalPrice: total,
+		Status:     StatusNew,
+		CreatedAt:  now,
+		History:    []StatusChange{{Status: StatusNew, ChangedAt: now}},
+	}, nil
+}
+
+func (o *Order) ChangeStatus(next Status, at time.Time) error {
+	if !next.Valid() {
+		return fmt.Errorf("%w: %q", ErrInvalidStatus, next)
+	}
+	if !o.Status.CanTransitionTo(next) {
+		return fmt.Errorf("%w: from %s to %s", ErrInvalidStatusTransition, o.Status, next)
+	}
+
+	o.Status = next
+	o.History = append(o.History, StatusChange{Status: next, ChangedAt: at})
+	return nil
 }
 
 type CreateOrderInput struct {
@@ -36,5 +110,5 @@ type CreateOrderInput struct {
 }
 
 type UpdateStatusInput struct {
-	Status Status `json:"status"`
+	Status Status `json:"status" example:"processing"`
 }

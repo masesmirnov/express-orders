@@ -1,7 +1,385 @@
 package service_test
 
-import "testing"
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
 
-func TestOrderService(t *testing.T) {
-	t.Skip("TODO: replace this placeholder with table-driven unit tests")
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/masesmirnov/express-orders/internal/order"
+	"github.com/masesmirnov/express-orders/internal/service"
+)
+
+var errStorage = errors.New("storage is unavailable")
+
+type fakeRepository struct {
+	mu        sync.Mutex
+	orders    []order.Order
+	createErr error
+	listErr   error
+	updateErr error
+}
+
+func (r *fakeRepository) Create(_ context.Context, value order.Order) (order.Order, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.createErr != nil {
+		return order.Order{}, r.createErr
+	}
+	value.ID = int64(len(r.orders) + 1)
+	r.orders = append(r.orders, value)
+	return value, nil
+}
+
+func (r *fakeRepository) GetByID(_ context.Context, id int64) (order.Order, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if id < 1 || id > int64(len(r.orders)) {
+		return order.Order{}, order.ErrOrderNotFound
+	}
+	return r.orders[id-1], nil
+}
+
+func (r *fakeRepository) List(_ context.Context) ([]order.Order, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.listErr != nil {
+		return nil, r.listErr
+	}
+	return r.orders, nil
+}
+
+func (r *fakeRepository) Update(_ context.Context, value order.Order) (order.Order, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.updateErr != nil {
+		return order.Order{}, r.updateErr
+	}
+	if value.ID < 1 || value.ID > int64(len(r.orders)) {
+		return order.Order{}, order.ErrOrderNotFound
+	}
+	r.orders[value.ID-1] = value
+	return value, nil
+}
+
+func keyboard() order.Item {
+	return order.Item{Name: "Keyboard", Quantity: 1, Price: 500000}
+}
+
+func newOrderIn(t *testing.T, svc *service.OrderService, path ...order.Status) order.Order {
+	t.Helper()
+
+	created, err := svc.Create(context.Background(), order.CreateOrderInput{Items: []order.Item{keyboard()}})
+	require.NoError(t, err)
+
+	for _, status := range path {
+		created, err = svc.UpdateStatus(context.Background(), created.ID, status)
+		require.NoError(t, err)
+	}
+	return created
+}
+
+func TestOrderService_Create(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		items     []order.Item
+		createErr error
+		wantTotal int64
+		wantErr   error
+	}{
+		{
+			name:      "one item",
+			items:     []order.Item{keyboard()},
+			wantTotal: 500000,
+		},
+		{
+			name: "total is the sum of price times quantity",
+			items: []order.Item{
+				{Name: "Keyboard", Quantity: 2, Price: 500000},
+				{Name: "Mouse", Quantity: 3, Price: 150050},
+			},
+			wantTotal: 1450150,
+		},
+		{name: "no items", items: nil, wantErr: order.ErrInvalidOrder},
+		{name: "empty items", items: []order.Item{}, wantErr: order.ErrInvalidOrder},
+		{name: "empty name", items: []order.Item{{Name: "", Quantity: 1, Price: 100}}, wantErr: order.ErrInvalidOrder},
+		{name: "blank name", items: []order.Item{{Name: "   ", Quantity: 1, Price: 100}}, wantErr: order.ErrInvalidOrder},
+		{name: "zero quantity", items: []order.Item{{Name: "Mouse", Quantity: 0, Price: 100}}, wantErr: order.ErrInvalidOrder},
+		{name: "negative quantity", items: []order.Item{{Name: "Mouse", Quantity: -1, Price: 100}}, wantErr: order.ErrInvalidOrder},
+		{name: "zero price", items: []order.Item{{Name: "Mouse", Quantity: 1, Price: 0}}, wantErr: order.ErrInvalidOrder},
+		{name: "negative price", items: []order.Item{{Name: "Mouse", Quantity: 1, Price: -100}}, wantErr: order.ErrInvalidOrder},
+		{
+			name:    "second item is invalid",
+			items:   []order.Item{keyboard(), {Name: "Mouse", Quantity: 0, Price: 100}},
+			wantErr: order.ErrInvalidOrder,
+		},
+		{
+			name:    "total does not fit into int64",
+			items:   []order.Item{{Name: "Gold", Quantity: 3, Price: 1 << 62}},
+			wantErr: order.ErrInvalidOrder,
+		},
+		{
+			name:      "storage failure",
+			items:     []order.Item{keyboard()},
+			createErr: errStorage,
+			wantErr:   errStorage,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repository := &fakeRepository{createErr: tt.createErr}
+			svc := service.NewOrderService(repository)
+
+			got, err := svc.Create(context.Background(), order.CreateOrderInput{Items: tt.items})
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Empty(t, repository.orders)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, int64(1), got.ID)
+			assert.Equal(t, tt.items, got.Items)
+			assert.Equal(t, tt.wantTotal, got.TotalPrice)
+			assert.Equal(t, order.StatusNew, got.Status)
+			assert.False(t, got.CreatedAt.IsZero())
+			require.Len(t, got.History, 1)
+			assert.Equal(t, order.StatusNew, got.History[0].Status)
+			assert.Equal(t, got.CreatedAt, got.History[0].ChangedAt)
+		})
+	}
+}
+
+func TestOrderService_GetByID(t *testing.T) {
+	t.Parallel()
+
+	svc := service.NewOrderService(&fakeRepository{})
+	created := newOrderIn(t, svc)
+
+	tests := []struct {
+		name    string
+		id      int64
+		wantErr error
+	}{
+		{name: "existing order", id: created.ID},
+		{name: "missing order", id: created.ID + 1, wantErr: order.ErrOrderNotFound},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := svc.GetByID(context.Background(), tt.id)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, created, got)
+		})
+	}
+}
+
+func TestOrderService_List(t *testing.T) {
+	t.Parallel()
+
+	t.Run("orders in creation order", func(t *testing.T) {
+		t.Parallel()
+
+		svc := service.NewOrderService(&fakeRepository{})
+		first := newOrderIn(t, svc)
+		second := newOrderIn(t, svc, order.StatusProcessing)
+
+		got, err := svc.List(context.Background())
+
+		require.NoError(t, err)
+		assert.Equal(t, []order.Order{first, second}, got)
+	})
+
+	t.Run("storage failure", func(t *testing.T) {
+		t.Parallel()
+
+		svc := service.NewOrderService(&fakeRepository{listErr: errStorage})
+
+		_, err := svc.List(context.Background())
+
+		require.ErrorIs(t, err, errStorage)
+	})
+}
+
+func TestOrderService_UpdateStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		path    []order.Status
+		next    order.Status
+		wantErr error
+	}{
+		{name: "new to processing", next: order.StatusProcessing},
+		{name: "new to cancelled", next: order.StatusCancelled},
+		{name: "processing to completed", path: []order.Status{order.StatusProcessing}, next: order.StatusCompleted},
+		{name: "processing to cancelled", path: []order.Status{order.StatusProcessing}, next: order.StatusCancelled},
+		{name: "new to completed", next: order.StatusCompleted, wantErr: order.ErrInvalidStatusTransition},
+		{name: "new to new", next: order.StatusNew, wantErr: order.ErrInvalidStatusTransition},
+		{
+			name:    "processing back to new",
+			path:    []order.Status{order.StatusProcessing},
+			next:    order.StatusNew,
+			wantErr: order.ErrInvalidStatusTransition,
+		},
+		{
+			name:    "completed is final",
+			path:    []order.Status{order.StatusProcessing, order.StatusCompleted},
+			next:    order.StatusProcessing,
+			wantErr: order.ErrInvalidStatusTransition,
+		},
+		{
+			name:    "completed cannot be cancelled",
+			path:    []order.Status{order.StatusProcessing, order.StatusCompleted},
+			next:    order.StatusCancelled,
+			wantErr: order.ErrInvalidStatusTransition,
+		},
+		{
+			name:    "cancelled is final",
+			path:    []order.Status{order.StatusCancelled},
+			next:    order.StatusProcessing,
+			wantErr: order.ErrInvalidStatusTransition,
+		},
+		{name: "unknown status", next: order.Status("shipped"), wantErr: order.ErrInvalidStatus},
+		{name: "empty status", next: order.Status(""), wantErr: order.ErrInvalidStatus},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := service.NewOrderService(&fakeRepository{})
+			before := newOrderIn(t, svc, tt.path...)
+
+			got, err := svc.UpdateStatus(context.Background(), before.ID, tt.next)
+
+			stored, getErr := svc.GetByID(context.Background(), before.ID)
+			require.NoError(t, getErr)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, before, stored)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.next, got.Status)
+			assert.Equal(t, got, stored)
+			require.Len(t, got.History, len(before.History)+1)
+			assert.Equal(t, tt.next, got.History[len(got.History)-1].Status)
+		})
+	}
+
+	t.Run("missing order", func(t *testing.T) {
+		t.Parallel()
+
+		svc := service.NewOrderService(&fakeRepository{})
+
+		_, err := svc.UpdateStatus(context.Background(), 1, order.StatusProcessing)
+
+		require.ErrorIs(t, err, order.ErrOrderNotFound)
+	})
+
+	t.Run("storage failure", func(t *testing.T) {
+		t.Parallel()
+
+		repository := &fakeRepository{}
+		svc := service.NewOrderService(repository)
+		created := newOrderIn(t, svc)
+		repository.updateErr = errStorage
+
+		_, err := svc.UpdateStatus(context.Background(), created.ID, order.StatusProcessing)
+
+		require.ErrorIs(t, err, errStorage)
+	})
+}
+
+func TestOrderService_UpdateStatus_Concurrent(t *testing.T) {
+	t.Parallel()
+
+	svc := service.NewOrderService(&fakeRepository{})
+	created := newOrderIn(t, svc, order.StatusProcessing)
+
+	const clients = 20
+	results := make(chan error, clients)
+	var wg sync.WaitGroup
+	for i := 0; i < clients; i++ {
+		next := order.StatusCompleted
+		if i%2 == 1 {
+			next = order.StatusCancelled
+		}
+
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := svc.UpdateStatus(context.Background(), created.ID, next)
+			results <- err
+		}()
+	}
+	wg.Wait()
+	close(results)
+
+	succeeded := 0
+	for err := range results {
+		if err == nil {
+			succeeded++
+			continue
+		}
+		assert.ErrorIs(t, err, order.ErrInvalidStatusTransition)
+	}
+	assert.Equal(t, 1, succeeded)
+
+	history, err := svc.History(context.Background(), created.ID)
+	require.NoError(t, err)
+	assert.Len(t, history, 3)
+}
+
+func TestOrderService_History(t *testing.T) {
+	t.Parallel()
+
+	t.Run("records every status in chronological order", func(t *testing.T) {
+		t.Parallel()
+
+		svc := service.NewOrderService(&fakeRepository{})
+		created := newOrderIn(t, svc, order.StatusProcessing, order.StatusCompleted)
+
+		history, err := svc.History(context.Background(), created.ID)
+
+		require.NoError(t, err)
+		require.Len(t, history, 3)
+		assert.Equal(t, order.StatusNew, history[0].Status)
+		assert.Equal(t, order.StatusProcessing, history[1].Status)
+		assert.Equal(t, order.StatusCompleted, history[2].Status)
+		for i := 1; i < len(history); i++ {
+			assert.False(t, history[i].ChangedAt.Before(history[i-1].ChangedAt))
+		}
+	})
+
+	t.Run("missing order", func(t *testing.T) {
+		t.Parallel()
+
+		svc := service.NewOrderService(&fakeRepository{})
+
+		_, err := svc.History(context.Background(), 1)
+
+		require.ErrorIs(t, err, order.ErrOrderNotFound)
+	})
 }
