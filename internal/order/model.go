@@ -75,6 +75,7 @@ type Order struct {
 	Version    int            `json:"-"`
 
 	IdempotencyKey string `json:"-"`
+	ReservationID  string `json:"-"`
 }
 
 func New(customerID int64, items []Item, now time.Time) (Order, error) {
@@ -102,17 +103,6 @@ func New(customerID int64, items []Item, now time.Time) (Order, error) {
 		History:    []StatusChange{{Status: StatusNew, ChangedAt: now}},
 		Version:    1,
 	}, nil
-}
-
-// Reserved lists the catalog products this order holds in stock.
-func (o Order) Reserved() []StockItem {
-	var reserved []StockItem
-	for _, item := range o.Items {
-		if item.ProductID != 0 {
-			reserved = append(reserved, StockItem{ProductID: item.ProductID, Quantity: item.Quantity})
-		}
-	}
-	return reserved
 }
 
 func (o *Order) ChangeStatus(next Status, at time.Time) error {

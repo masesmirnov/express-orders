@@ -34,17 +34,17 @@ func (c *fakeCart) Clear(context.Context, int64) error {
 }
 
 type fakeStock struct {
-	reserveErr error
-	reserves   int
-	reserved   []order.StockItem
-	released   []order.StockItem
+	reserveErr   error
+	reservations []string
+	reserved     []order.StockItem
+	released     []string
 }
 
-func (s *fakeStock) Reserve(_ context.Context, items []order.StockItem) ([]order.Item, error) {
+func (s *fakeStock) Reserve(_ context.Context, reservationID string, items []order.StockItem) ([]order.Item, error) {
 	if s.reserveErr != nil {
 		return nil, s.reserveErr
 	}
-	s.reserves++
+	s.reservations = append(s.reservations, reservationID)
 	s.reserved = items
 
 	priced := make([]order.Item, 0, len(items))
@@ -54,8 +54,8 @@ func (s *fakeStock) Reserve(_ context.Context, items []order.StockItem) ([]order
 	return priced, nil
 }
 
-func (s *fakeStock) Release(_ context.Context, items []order.StockItem) error {
-	s.released = items
+func (s *fakeStock) Release(_ context.Context, reservationID string) error {
+	s.released = append(s.released, reservationID)
 	return nil
 }
 
@@ -87,6 +87,7 @@ func TestOrderService_Checkout(t *testing.T) {
 		require.Len(t, created.Items, 2)
 		assert.Equal(t, int64(1), created.Items[0].ProductID)
 		assert.Equal(t, inCart, stock.reserved)
+		assert.Equal(t, stock.reservations, []string{created.ReservationID})
 		assert.Nil(t, stock.released)
 		assert.True(t, cart.cleared)
 	})
@@ -97,7 +98,7 @@ func TestOrderService_Checkout(t *testing.T) {
 		stock        *fakeStock
 		repository   *fakeRepository
 		wantErr      error
-		wantReleased []order.StockItem
+		wantReleased bool
 	}{
 		{name: "empty cart", cart: &fakeCart{}, stock: &fakeStock{}, repository: &fakeRepository{}, wantErr: order.ErrEmptyCart},
 		{name: "cart service fails", cart: &fakeCart{itemsErr: errStorage}, stock: &fakeStock{}, repository: &fakeRepository{}, wantErr: errStorage},
@@ -108,7 +109,7 @@ func TestOrderService_Checkout(t *testing.T) {
 			stock:        &fakeStock{},
 			repository:   &fakeRepository{createErr: errStorage},
 			wantErr:      errStorage,
-			wantReleased: inCart,
+			wantReleased: true,
 		},
 	}
 
@@ -121,7 +122,11 @@ func TestOrderService_Checkout(t *testing.T) {
 			_, err := svc.Checkout(context.Background(), customer, "")
 
 			require.ErrorIs(t, err, tt.wantErr)
-			assert.Equal(t, tt.wantReleased, tt.stock.released)
+			if tt.wantReleased {
+				assert.Equal(t, tt.stock.reservations, tt.stock.released)
+			} else {
+				assert.Nil(t, tt.stock.released)
+			}
 			assert.False(t, tt.cart.cleared)
 			assert.Empty(t, tt.repository.orders)
 		})
@@ -159,9 +164,9 @@ func TestOrderService_CancelReturnsStock(t *testing.T) {
 	tests := []struct {
 		name         string
 		next         order.Status
-		wantReleased []order.StockItem
+		wantReleased bool
 	}{
-		{name: "cancelled order gives the stock back", next: order.StatusCancelled, wantReleased: inCart},
+		{name: "cancelled order gives the stock back", next: order.StatusCancelled, wantReleased: true},
 		{name: "processing keeps the stock", next: order.StatusProcessing},
 	}
 
@@ -177,7 +182,11 @@ func TestOrderService_CancelReturnsStock(t *testing.T) {
 			_, err = svc.UpdateStatus(context.Background(), operator, created.ID, tt.next)
 
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantReleased, stock.released)
+			if tt.wantReleased {
+				assert.Equal(t, []string{created.ReservationID}, stock.released)
+			} else {
+				assert.Nil(t, stock.released)
+			}
 		})
 	}
 

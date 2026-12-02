@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -18,7 +19,7 @@ import (
 func newProductRepository(t *testing.T) *postgres.ProductRepository {
 	t.Helper()
 
-	_, err := catalogPool.Exec(context.Background(), `TRUNCATE products RESTART IDENTITY`)
+	_, err := catalogPool.Exec(context.Background(), `TRUNCATE products, reservations RESTART IDENTITY CASCADE`)
 	require.NoError(t, err)
 	_, err = catalogPool.Exec(context.Background(),
 		`INSERT INTO products (name, price, stock)
@@ -81,7 +82,9 @@ func TestProductRepository_Reserve(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repository := newProductRepository(t)
 
-			reserved, err := repository.Reserve(context.Background(), tt.items)
+			reservationID := uuid.NewString()
+
+			reserved, err := repository.Reserve(context.Background(), reservationID, tt.items)
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -93,19 +96,92 @@ func TestProductRepository_Reserve(t *testing.T) {
 			for id, want := range tt.wantStock {
 				assert.Equal(t, want, stockOf(t, repository, id))
 			}
+			var reservations int
+			require.NoError(t, catalogPool.QueryRow(context.Background(),
+				`SELECT count(*) FROM reservations WHERE id = $1`, reservationID).Scan(&reservations))
+			assert.Equal(t, tt.wantErr == nil, reservations == 1)
 		})
 	}
 }
 
-func TestProductRepository_Release(t *testing.T) {
+func TestProductRepository_ReserveAndRelease_AreIdempotent(t *testing.T) {
 	repository := newProductRepository(t)
+	ctx := context.Background()
+	reservationID := uuid.NewString()
+	items := []catalog.StockItem{{ProductID: 1, Quantity: 4}, {ProductID: 2, Quantity: 1}}
 
-	require.NoError(t, repository.Release(context.Background(), []catalog.StockItem{{ProductID: 3, Quantity: 5}}))
-	assert.Equal(t, int32(5), stockOf(t, repository, 3))
+	first, err := repository.Reserve(ctx, reservationID, items)
+	require.NoError(t, err)
+	second, err := repository.Reserve(ctx, reservationID, items)
+	require.NoError(t, err)
+	assert.Equal(t, first, second)
+	assert.Equal(t, int32(6), stockOf(t, repository, 1))
+	assert.Equal(t, int32(2), stockOf(t, repository, 2))
 
-	err := repository.Release(context.Background(), []catalog.StockItem{{ProductID: 1, Quantity: 1}, {ProductID: 99, Quantity: 1}})
-	require.ErrorIs(t, err, catalog.ErrProductNotFound)
+	require.NoError(t, repository.Release(ctx, reservationID))
+	require.NoError(t, repository.Release(ctx, reservationID))
 	assert.Equal(t, int32(10), stockOf(t, repository, 1))
+	assert.Equal(t, int32(3), stockOf(t, repository, 2))
+
+	_, err = repository.Reserve(ctx, reservationID, items)
+	require.ErrorIs(t, err, catalog.ErrReservationReleased)
+	assert.Equal(t, int32(10), stockOf(t, repository, 1))
+}
+
+func TestProductRepository_ReleaseBeforeReserveBlocksIt(t *testing.T) {
+	repository := newProductRepository(t)
+	reservationID := uuid.NewString()
+
+	require.NoError(t, repository.Release(context.Background(), reservationID))
+	_, err := repository.Reserve(context.Background(), reservationID, []catalog.StockItem{{ProductID: 1, Quantity: 1}})
+
+	require.ErrorIs(t, err, catalog.ErrReservationReleased)
+	assert.Equal(t, int32(10), stockOf(t, repository, 1))
+}
+
+func TestProductRepository_ConcurrentRepeatsTakeStockOnce(t *testing.T) {
+	repository := newProductRepository(t)
+	reservationID := uuid.NewString()
+
+	const repeats = 20
+	var wg sync.WaitGroup
+	for range repeats {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := repository.Reserve(context.Background(), reservationID, []catalog.StockItem{{ProductID: 1, Quantity: 3}})
+			assert.NoError(t, err)
+		}()
+	}
+	wg.Wait()
+
+	assert.Equal(t, int32(7), stockOf(t, repository, 1))
+}
+
+func TestProductRepository_ReserveRacingWithReleaseKeepsStock(t *testing.T) {
+	repository := newProductRepository(t)
+	items := []catalog.StockItem{{ProductID: 1, Quantity: 1}, {ProductID: 2, Quantity: 1}}
+
+	for range 20 {
+		reservationID := uuid.NewString()
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, err := repository.Reserve(context.Background(), reservationID, items)
+			if err != nil {
+				assert.ErrorIs(t, err, catalog.ErrReservationReleased)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			assert.NoError(t, repository.Release(context.Background(), reservationID))
+		}()
+		wg.Wait()
+	}
+
+	assert.Equal(t, int32(10), stockOf(t, repository, 1))
+	assert.Equal(t, int32(3), stockOf(t, repository, 2))
 }
 
 func TestProductRepository_ConcurrentBuyersNeverOversell(t *testing.T) {
@@ -118,7 +194,7 @@ func TestProductRepository_ConcurrentBuyersNeverOversell(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := service.Reserve(context.Background(), []catalog.StockItem{{ProductID: 1, Quantity: 1}})
+			_, err := service.Reserve(context.Background(), uuid.NewString(), []catalog.StockItem{{ProductID: 1, Quantity: 1}})
 			results <- err
 		}()
 	}

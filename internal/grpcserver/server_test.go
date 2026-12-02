@@ -7,6 +7,7 @@ import (
 	"net"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -61,22 +62,31 @@ func TestCatalogServer(t *testing.T) {
 	require.Len(t, listed.GetProducts(), 2)
 	assert.Equal(t, "Молоко 3,2%", listed.GetProducts()[0].GetName())
 
-	reserved, err := client.ReserveStock(ctx, &catalogv1.ReserveStockRequest{
-		Items: []*catalogv1.StockItem{{ProductId: 1, Quantity: 2}},
-	})
+	reservation := &catalogv1.ReserveStockRequest{
+		ReservationId: uuid.NewString(),
+		Items:         []*catalogv1.StockItem{{ProductId: 1, Quantity: 2}},
+	}
+	reserved, err := client.ReserveStock(ctx, reservation)
 	require.NoError(t, err)
 	require.Len(t, reserved.GetItems(), 1)
 	assert.Equal(t, int64(8990), reserved.GetItems()[0].GetPrice())
+
+	_, err = client.ReserveStock(ctx, reservation)
+	require.NoError(t, err)
 
 	found, err := client.GetProducts(ctx, &catalogv1.GetProductsRequest{Ids: []int64{1, 99}})
 	require.NoError(t, err)
 	require.Len(t, found.GetProducts(), 1)
 	assert.Equal(t, int32(3), found.GetProducts()[0].GetStock())
 
-	_, err = client.ReleaseStock(ctx, &catalogv1.ReleaseStockRequest{
-		Items: []*catalogv1.StockItem{{ProductId: 1, Quantity: 2}},
-	})
+	_, err = client.ReleaseStock(ctx, &catalogv1.ReleaseStockRequest{ReservationId: reservation.GetReservationId()})
 	require.NoError(t, err)
+
+	_, err = client.ReserveStock(ctx, reservation)
+	assert.Equal(t, codes.Aborted, status.Code(err))
+
+	_, err = client.ReleaseStock(ctx, &catalogv1.ReleaseStockRequest{ReservationId: "not-a-uuid"})
+	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 }
 
 func TestCatalogServer_ErrorCodes(t *testing.T) {
@@ -99,7 +109,10 @@ func TestCatalogServer_ErrorCodes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := client.ReserveStock(context.Background(), &catalogv1.ReserveStockRequest{Items: tt.items})
+			_, err := client.ReserveStock(context.Background(), &catalogv1.ReserveStockRequest{
+				ReservationId: uuid.NewString(),
+				Items:         tt.items,
+			})
 
 			assert.Equal(t, tt.want, status.Code(err))
 		})

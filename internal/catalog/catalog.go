@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -14,10 +16,12 @@ const (
 )
 
 var (
-	ErrProductNotFound = errors.New("product not found")
-	ErrOutOfStock      = errors.New("not enough stock")
-	ErrInvalidItems    = errors.New("invalid stock items")
-	ErrInvalidPage     = errors.New("invalid page")
+	ErrProductNotFound     = errors.New("product not found")
+	ErrOutOfStock          = errors.New("not enough stock")
+	ErrInvalidItems        = errors.New("invalid stock items")
+	ErrInvalidPage         = errors.New("invalid page")
+	ErrInvalidReservation  = errors.New("invalid reservation id")
+	ErrReservationReleased = errors.New("reservation was already released")
 )
 
 type Product struct {
@@ -39,17 +43,25 @@ type ReservedItem struct {
 	Quantity  int32
 }
 
-// Repository stores products.
+// Repository stores products and reservations.
 //
 // Reserve takes all quantities out of stock in one transaction or changes
 // nothing. It returns ErrProductNotFound for an unknown product and
-// ErrOutOfStock when a product has less stock than requested. Items come
+// ErrOutOfStock when a product has less stock than requested. A repeat with a
+// known reservation id returns the stored items without touching the stock,
+// or ErrReservationReleased when that reservation was released. Items come
 // sorted by product id and without duplicates.
+//
+// Release returns the reserved quantities to stock once. Releasing an unknown
+// reservation records it as released, so it cannot be made afterwards.
+//
+// Both calls change products in the order of their ids, so two transactions
+// over the same products never wait for each other in a circle.
 type Repository interface {
 	List(ctx context.Context, limit, offset int) ([]Product, error)
 	GetByIDs(ctx context.Context, ids []int64) ([]Product, error)
-	Reserve(ctx context.Context, items []StockItem) ([]ReservedItem, error)
-	Release(ctx context.Context, items []StockItem) error
+	Reserve(ctx context.Context, reservationID string, items []StockItem) ([]ReservedItem, error)
+	Release(ctx context.Context, reservationID string) error
 }
 
 type Service struct {
@@ -86,27 +98,36 @@ func (s *Service) GetProducts(ctx context.Context, ids []int64) ([]Product, erro
 	return products, nil
 }
 
-func (s *Service) Reserve(ctx context.Context, items []StockItem) ([]ReservedItem, error) {
+func (s *Service) Reserve(ctx context.Context, reservationID string, items []StockItem) ([]ReservedItem, error) {
+	if err := validateReservationID(reservationID); err != nil {
+		return nil, err
+	}
 	normalized, err := normalize(items)
 	if err != nil {
 		return nil, err
 	}
 
-	reserved, err := s.repository.Reserve(ctx, normalized)
+	reserved, err := s.repository.Reserve(ctx, reservationID, normalized)
 	if err != nil {
 		return nil, fmt.Errorf("reserve stock: %w", err)
 	}
 	return reserved, nil
 }
 
-func (s *Service) Release(ctx context.Context, items []StockItem) error {
-	normalized, err := normalize(items)
-	if err != nil {
+func (s *Service) Release(ctx context.Context, reservationID string) error {
+	if err := validateReservationID(reservationID); err != nil {
 		return err
 	}
 
-	if err := s.repository.Release(ctx, normalized); err != nil {
+	if err := s.repository.Release(ctx, reservationID); err != nil {
 		return fmt.Errorf("release stock: %w", err)
+	}
+	return nil
+}
+
+func validateReservationID(reservationID string) error {
+	if _, err := uuid.Parse(reservationID); err != nil {
+		return fmt.Errorf("%w: must be a UUID", ErrInvalidReservation)
 	}
 	return nil
 }

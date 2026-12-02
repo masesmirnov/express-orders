@@ -111,7 +111,7 @@ func TestOrderService_Checkout_IdempotencyKey(t *testing.T) {
 
 		assert.Equal(t, first.ID, second.ID)
 		assert.Len(t, repository.orders, 1)
-		assert.Equal(t, 1, stock.reserves)
+		assert.Len(t, stock.reservations, 1)
 		assert.Nil(t, stock.released)
 	})
 
@@ -129,7 +129,8 @@ func TestOrderService_Checkout_IdempotencyKey(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, winner.ID, loser.ID)
 		assert.Len(t, repository.orders, 1)
-		assert.Equal(t, 2, stock.reserves)
-		assert.Equal(t, inCart, stock.released)
+		require.Len(t, stock.reservations, 2)
+		assert.Equal(t, winner.ReservationID, stock.reservations[0])
+		assert.Equal(t, []string{stock.reservations[1]}, stock.released)
 	})
 }

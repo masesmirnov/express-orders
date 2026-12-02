@@ -13,6 +13,7 @@ var (
 	ErrEmptyCart               = errors.New("cart is empty")
 	ErrOutOfStock              = errors.New("not enough stock")
 	ErrProductUnavailable      = errors.New("product is no longer available")
+	ErrReservationExpired      = errors.New("reservation has expired, repeat the checkout")
 	ErrCheckoutUnavailable     = errors.New("checkout is temporarily unavailable")
 	ErrDuplicateRequest        = errors.New("request with this idempotency key was already processed")
 	ErrInvalidIdempotencyKey   = errors.New("invalid idempotency key")

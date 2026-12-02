@@ -396,8 +396,10 @@ func (x *ReservedItem) GetQuantity() int32 {
 }
 
 type ReserveStockRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Items         []*StockItem           `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Items []*StockItem           `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// Client-generated UUID that identifies the reservation.
+	ReservationId string `protobuf:"bytes,2,opt,name=reservation_id,json=reservationId,proto3" json:"reservation_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -437,6 +439,13 @@ func (x *ReserveStockRequest) GetItems() []*StockItem {
 		return x.Items
 	}
 	return nil
+}
+
+func (x *ReserveStockRequest) GetReservationId() string {
+	if x != nil {
+		return x.ReservationId
+	}
+	return ""
 }
 
 type ReserveStockResponse struct {
@@ -485,7 +494,7 @@ func (x *ReserveStockResponse) GetItems() []*ReservedItem {
 
 type ReleaseStockRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Items         []*StockItem           `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	ReservationId string                 `protobuf:"bytes,2,opt,name=reservation_id,json=reservationId,proto3" json:"reservation_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -520,11 +529,11 @@ func (*ReleaseStockRequest) Descriptor() ([]byte, []int) {
 	return file_catalog_v1_catalog_proto_rawDescGZIP(), []int{9}
 }
 
-func (x *ReleaseStockRequest) GetItems() []*StockItem {
+func (x *ReleaseStockRequest) GetReservationId() string {
 	if x != nil {
-		return x.Items
+		return x.ReservationId
 	}
-	return nil
+	return ""
 }
 
 type ReleaseStockResponse struct {
@@ -592,13 +601,14 @@ const file_catalog_v1_catalog_proto_rawDesc = "" +
 	"product_id\x18\x01 \x01(\x03R\tproductId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
 	"\x05price\x18\x03 \x01(\x03R\x05price\x12\x1a\n" +
-	"\bquantity\x18\x04 \x01(\x05R\bquantity\"B\n" +
+	"\bquantity\x18\x04 \x01(\x05R\bquantity\"i\n" +
 	"\x13ReserveStockRequest\x12+\n" +
-	"\x05items\x18\x01 \x03(\v2\x15.catalog.v1.StockItemR\x05items\"F\n" +
+	"\x05items\x18\x01 \x03(\v2\x15.catalog.v1.StockItemR\x05items\x12%\n" +
+	"\x0ereservation_id\x18\x02 \x01(\tR\rreservationId\"F\n" +
 	"\x14ReserveStockResponse\x12.\n" +
-	"\x05items\x18\x01 \x03(\v2\x18.catalog.v1.ReservedItemR\x05items\"B\n" +
-	"\x13ReleaseStockRequest\x12+\n" +
-	"\x05items\x18\x01 \x03(\v2\x15.catalog.v1.StockItemR\x05items\"\x16\n" +
+	"\x05items\x18\x01 \x03(\v2\x18.catalog.v1.ReservedItemR\x05items\"I\n" +
+	"\x13ReleaseStockRequest\x12%\n" +
+	"\x0ereservation_id\x18\x02 \x01(\tR\rreservationIdJ\x04\b\x01\x10\x02R\x05items\"\x16\n" +
 	"\x14ReleaseStockResponse2\xd9\x02\n" +
 	"\x0eCatalogService\x12Q\n" +
 	"\fListProducts\x12\x1f.catalog.v1.ListProductsRequest\x1a .catalog.v1.ListProductsResponse\x12N\n" +
@@ -637,20 +647,19 @@ var file_catalog_v1_catalog_proto_depIdxs = []int32{
 	0,  // 1: catalog.v1.GetProductsResponse.products:type_name -> catalog.v1.Product
 	5,  // 2: catalog.v1.ReserveStockRequest.items:type_name -> catalog.v1.StockItem
 	6,  // 3: catalog.v1.ReserveStockResponse.items:type_name -> catalog.v1.ReservedItem
-	5,  // 4: catalog.v1.ReleaseStockRequest.items:type_name -> catalog.v1.StockItem
-	1,  // 5: catalog.v1.CatalogService.ListProducts:input_type -> catalog.v1.ListProductsRequest
-	3,  // 6: catalog.v1.CatalogService.GetProducts:input_type -> catalog.v1.GetProductsRequest
-	7,  // 7: catalog.v1.CatalogService.ReserveStock:input_type -> catalog.v1.ReserveStockRequest
-	9,  // 8: catalog.v1.CatalogService.ReleaseStock:input_type -> catalog.v1.ReleaseStockRequest
-	2,  // 9: catalog.v1.CatalogService.ListProducts:output_type -> catalog.v1.ListProductsResponse
-	4,  // 10: catalog.v1.CatalogService.GetProducts:output_type -> catalog.v1.GetProductsResponse
-	8,  // 11: catalog.v1.CatalogService.ReserveStock:output_type -> catalog.v1.ReserveStockResponse
-	10, // 12: catalog.v1.CatalogService.ReleaseStock:output_type -> catalog.v1.ReleaseStockResponse
-	9,  // [9:13] is the sub-list for method output_type
-	5,  // [5:9] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	1,  // 4: catalog.v1.CatalogService.ListProducts:input_type -> catalog.v1.ListProductsRequest
+	3,  // 5: catalog.v1.CatalogService.GetProducts:input_type -> catalog.v1.GetProductsRequest
+	7,  // 6: catalog.v1.CatalogService.ReserveStock:input_type -> catalog.v1.ReserveStockRequest
+	9,  // 7: catalog.v1.CatalogService.ReleaseStock:input_type -> catalog.v1.ReleaseStockRequest
+	2,  // 8: catalog.v1.CatalogService.ListProducts:output_type -> catalog.v1.ListProductsResponse
+	4,  // 9: catalog.v1.CatalogService.GetProducts:output_type -> catalog.v1.GetProductsResponse
+	8,  // 10: catalog.v1.CatalogService.ReserveStock:output_type -> catalog.v1.ReserveStockResponse
+	10, // 11: catalog.v1.CatalogService.ReleaseStock:output_type -> catalog.v1.ReleaseStockResponse
+	8,  // [8:12] is the sub-list for method output_type
+	4,  // [4:8] is the sub-list for method input_type
+	4,  // [4:4] is the sub-list for extension type_name
+	4,  // [4:4] is the sub-list for extension extendee
+	0,  // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_catalog_v1_catalog_proto_init() }

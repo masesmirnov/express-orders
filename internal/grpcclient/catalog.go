@@ -34,8 +34,13 @@ func (c *Catalog) Get(ctx context.Context, ids []int64) ([]catalog.Product, erro
 	return products(response.GetProducts()), nil
 }
 
-func (c *Catalog) Reserve(ctx context.Context, items []order.StockItem) ([]order.Item, error) {
-	response, err := c.client.ReserveStock(ctx, &catalogv1.ReserveStockRequest{Items: stockItems(items)})
+func (c *Catalog) Reserve(ctx context.Context, reservationID string, items []order.StockItem) ([]order.Item, error) {
+	wanted := make([]*catalogv1.StockItem, 0, len(items))
+	for _, item := range items {
+		wanted = append(wanted, &catalogv1.StockItem{ProductId: item.ProductID, Quantity: int32(item.Quantity)})
+	}
+
+	response, err := c.client.ReserveStock(ctx, &catalogv1.ReserveStockRequest{ReservationId: reservationID, Items: wanted})
 	if err != nil {
 		return nil, translate(err)
 	}
@@ -52,8 +57,8 @@ func (c *Catalog) Reserve(ctx context.Context, items []order.StockItem) ([]order
 	return reserved, nil
 }
 
-func (c *Catalog) Release(ctx context.Context, items []order.StockItem) error {
-	_, err := c.client.ReleaseStock(ctx, &catalogv1.ReleaseStockRequest{Items: stockItems(items)})
+func (c *Catalog) Release(ctx context.Context, reservationID string) error {
+	_, err := c.client.ReleaseStock(ctx, &catalogv1.ReleaseStockRequest{ReservationId: reservationID})
 	return translate(err)
 }
 
@@ -66,14 +71,6 @@ func products(items []*catalogv1.Product) []catalog.Product {
 			Price: item.GetPrice(),
 			Stock: item.GetStock(),
 		})
-	}
-	return converted
-}
-
-func stockItems(items []order.StockItem) []*catalogv1.StockItem {
-	converted := make([]*catalogv1.StockItem, 0, len(items))
-	for _, item := range items {
-		converted = append(converted, &catalogv1.StockItem{ProductId: item.ProductID, Quantity: int32(item.Quantity)})
 	}
 	return converted
 }

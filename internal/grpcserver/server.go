@@ -114,12 +114,15 @@ func errorInterceptor(logger *slog.Logger) grpc.UnaryServerInterceptor {
 		}
 
 		switch {
-		case errors.Is(err, catalog.ErrInvalidItems), errors.Is(err, catalog.ErrInvalidPage), errors.Is(err, cart.ErrInvalidItem):
+		case errors.Is(err, catalog.ErrInvalidItems), errors.Is(err, catalog.ErrInvalidPage),
+			errors.Is(err, catalog.ErrInvalidReservation), errors.Is(err, cart.ErrInvalidItem):
 			return nil, status.Error(codes.InvalidArgument, err.Error())
 		case errors.Is(err, catalog.ErrProductNotFound):
 			return nil, status.Error(codes.NotFound, err.Error())
 		case errors.Is(err, catalog.ErrOutOfStock):
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
+		case errors.Is(err, catalog.ErrReservationReleased):
+			return nil, status.Error(codes.Aborted, err.Error())
 		case errors.Is(err, context.Canceled):
 			return nil, status.Error(codes.Canceled, "call was cancelled")
 		case errors.Is(err, context.DeadlineExceeded):

@@ -34,7 +34,12 @@ func (s *CatalogServer) GetProducts(ctx context.Context, request *catalogv1.GetP
 }
 
 func (s *CatalogServer) ReserveStock(ctx context.Context, request *catalogv1.ReserveStockRequest) (*catalogv1.ReserveStockResponse, error) {
-	reserved, err := s.service.Reserve(ctx, stockItems(request.GetItems()))
+	wanted := make([]catalog.StockItem, 0, len(request.GetItems()))
+	for _, item := range request.GetItems() {
+		wanted = append(wanted, catalog.StockItem{ProductID: item.GetProductId(), Quantity: item.GetQuantity()})
+	}
+
+	reserved, err := s.service.Reserve(ctx, request.GetReservationId(), wanted)
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +57,7 @@ func (s *CatalogServer) ReserveStock(ctx context.Context, request *catalogv1.Res
 }
 
 func (s *CatalogServer) ReleaseStock(ctx context.Context, request *catalogv1.ReleaseStockRequest) (*catalogv1.ReleaseStockResponse, error) {
-	if err := s.service.Release(ctx, stockItems(request.GetItems())); err != nil {
+	if err := s.service.Release(ctx, request.GetReservationId()); err != nil {
 		return nil, err
 	}
 	return &catalogv1.ReleaseStockResponse{}, nil
@@ -67,14 +72,6 @@ func productsToProto(products []catalog.Product) []*catalogv1.Product {
 			Price: product.Price,
 			Stock: product.Stock,
 		})
-	}
-	return converted
-}
-
-func stockItems(items []*catalogv1.StockItem) []catalog.StockItem {
-	converted := make([]catalog.StockItem, 0, len(items))
-	for _, item := range items {
-		converted = append(converted, catalog.StockItem{ProductID: item.GetProductId(), Quantity: item.GetQuantity()})
 	}
 	return converted
 }

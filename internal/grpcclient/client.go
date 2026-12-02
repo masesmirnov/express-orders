@@ -77,6 +77,8 @@ func translate(err error) error {
 		return fmt.Errorf("%w: %s", order.ErrProductUnavailable, status.Convert(err).Message())
 	case codes.FailedPrecondition:
 		return fmt.Errorf("%w: %s", order.ErrOutOfStock, status.Convert(err).Message())
+	case codes.Aborted:
+		return fmt.Errorf("%w: %s", order.ErrReservationExpired, status.Convert(err).Message())
 	case codes.Canceled:
 		return context.Canceled
 	case codes.DeadlineExceeded:

@@ -30,10 +30,10 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	err = tx.QueryRow(ctx,
-		`INSERT INTO orders (customer_id, status, total_price, version, created_at, idempotency_key)
-		 VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''))
+		`INSERT INTO orders (customer_id, status, total_price, version, created_at, idempotency_key, reservation_id)
+		 VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, '')::uuid)
 		 RETURNING id`,
-		value.CustomerID, value.Status, value.TotalPrice, value.Version, value.CreatedAt, value.IdempotencyKey,
+		value.CustomerID, value.Status, value.TotalPrice, value.Version, value.CreatedAt, value.IdempotencyKey, value.ReservationID,
 	).Scan(&value.ID)
 
 	var pgErr *pgconn.PgError
@@ -71,7 +71,7 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 
 func (r *OrderRepository) GetByID(ctx context.Context, id int64) (order.Order, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, COALESCE(customer_id, 0), status, total_price, version, created_at
+		`SELECT id, COALESCE(customer_id, 0), status, total_price, version, created_at, COALESCE(reservation_id::text, '')
 		 FROM orders
 		 WHERE id = $1`,
 		id,
@@ -140,7 +140,7 @@ func (r *OrderRepository) GetByIdempotencyKey(ctx context.Context, customerID in
 
 func (r *OrderRepository) List(ctx context.Context, filter order.ListFilter) ([]order.Order, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, COALESCE(customer_id, 0), status, total_price, version, created_at
+		`SELECT id, COALESCE(customer_id, 0), status, total_price, version, created_at, COALESCE(reservation_id::text, '')
 		 FROM orders
 		 WHERE ($1 = '' OR status = $1)
 		   AND ($4::bigint = 0 OR customer_id = $4)
@@ -249,7 +249,7 @@ func (r *OrderRepository) items(ctx context.Context, orderIDs []int64) (map[int6
 
 func scanOrder(row pgx.CollectableRow) (order.Order, error) {
 	var found order.Order
-	err := row.Scan(&found.ID, &found.CustomerID, &found.Status, &found.TotalPrice, &found.Version, &found.CreatedAt)
+	err := row.Scan(&found.ID, &found.CustomerID, &found.Status, &found.TotalPrice, &found.Version, &found.CreatedAt, &found.ReservationID)
 	found.CreatedAt = found.CreatedAt.UTC()
 	return found, err
 }

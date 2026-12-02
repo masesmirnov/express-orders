@@ -9,13 +9,22 @@ import (
 	"github.com/masesmirnov/express-orders/internal/catalog"
 )
 
+type reservation struct {
+	items    []catalog.ReservedItem
+	released bool
+}
+
 type ProductRepository struct {
-	mu       sync.RWMutex
-	products map[int64]catalog.Product
+	mu           sync.RWMutex
+	products     map[int64]catalog.Product
+	reservations map[string]reservation
 }
 
 func NewProductRepository(products ...catalog.Product) *ProductRepository {
-	repository := &ProductRepository{products: make(map[int64]catalog.Product, len(products))}
+	repository := &ProductRepository{
+		products:     make(map[int64]catalog.Product, len(products)),
+		reservations: make(map[string]reservation),
+	}
 	for _, product := range products {
 		repository.products[product.ID] = product
 	}
@@ -53,9 +62,16 @@ func (r *ProductRepository) GetByIDs(_ context.Context, ids []int64) ([]catalog.
 	return products, nil
 }
 
-func (r *ProductRepository) Reserve(_ context.Context, items []catalog.StockItem) ([]catalog.ReservedItem, error) {
+func (r *ProductRepository) Reserve(_ context.Context, reservationID string, items []catalog.StockItem) ([]catalog.ReservedItem, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
+	if existing, found := r.reservations[reservationID]; found {
+		if existing.released {
+			return nil, catalog.ErrReservationReleased
+		}
+		return slices.Clone(existing.items), nil
+	}
 
 	reserved := make([]catalog.ReservedItem, 0, len(items))
 	for _, item := range items {
@@ -79,20 +95,23 @@ func (r *ProductRepository) Reserve(_ context.Context, items []catalog.StockItem
 		product.Stock -= item.Quantity
 		r.products[item.ProductID] = product
 	}
+	r.reservations[reservationID] = reservation{items: slices.Clone(reserved)}
 	return reserved, nil
 }
 
-func (r *ProductRepository) Release(_ context.Context, items []catalog.StockItem) error {
+func (r *ProductRepository) Release(_ context.Context, reservationID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	for _, item := range items {
-		product, found := r.products[item.ProductID]
-		if !found {
-			return catalog.ErrProductNotFound
+	existing := r.reservations[reservationID]
+	if !existing.released {
+		for _, item := range existing.items {
+			product := r.products[item.ProductID]
+			product.Stock += item.Quantity
+			r.products[item.ProductID] = product
 		}
-		product.Stock += item.Quantity
-		r.products[item.ProductID] = product
 	}
+	existing.released = true
+	r.reservations[reservationID] = existing
 	return nil
 }

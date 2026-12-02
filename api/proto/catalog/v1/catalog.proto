@@ -11,10 +11,14 @@ service CatalogService {
   // GetProducts returns the products with the given ids. Unknown ids are skipped.
   rpc GetProducts(GetProductsRequest) returns (GetProductsResponse);
   // ReserveStock takes the requested quantities out of stock, all or nothing.
-  // It fails with NOT_FOUND for an unknown product and with FAILED_PRECONDITION
-  // when there is not enough stock.
+  // It fails with NOT_FOUND for an unknown product, with FAILED_PRECONDITION
+  // when there is not enough stock and with ABORTED when the reservation was
+  // already released. The call is idempotent: a repeat with the same reservation_id returns the
+  // stored reservation and does not touch the stock again.
   rpc ReserveStock(ReserveStockRequest) returns (ReserveStockResponse);
-  // ReleaseStock returns previously reserved quantities to stock.
+  // ReleaseStock returns the reserved quantities to stock. The call is
+  // idempotent: releasing twice or releasing an unknown reservation is not an
+  // error, and a reservation released before it was made can no longer be made.
   rpc ReleaseStock(ReleaseStockRequest) returns (ReleaseStockResponse);
 }
 
@@ -58,6 +62,8 @@ message ReservedItem {
 
 message ReserveStockRequest {
   repeated StockItem items = 1;
+  // Client-generated UUID that identifies the reservation.
+  string reservation_id = 2;
 }
 
 message ReserveStockResponse {
@@ -65,7 +71,10 @@ message ReserveStockResponse {
 }
 
 message ReleaseStockRequest {
-  repeated StockItem items = 1;
+  reserved 1;
+  reserved "items";
+
+  string reservation_id = 2;
 }
 
 message ReleaseStockResponse {}

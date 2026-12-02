@@ -36,10 +36,14 @@ type CatalogServiceClient interface {
 	// GetProducts returns the products with the given ids. Unknown ids are skipped.
 	GetProducts(ctx context.Context, in *GetProductsRequest, opts ...grpc.CallOption) (*GetProductsResponse, error)
 	// ReserveStock takes the requested quantities out of stock, all or nothing.
-	// It fails with NOT_FOUND for an unknown product and with FAILED_PRECONDITION
-	// when there is not enough stock.
+	// It fails with NOT_FOUND for an unknown product, with FAILED_PRECONDITION
+	// when there is not enough stock and with ABORTED when the reservation was
+	// already released. The call is idempotent: a repeat with the same reservation_id returns the
+	// stored reservation and does not touch the stock again.
 	ReserveStock(ctx context.Context, in *ReserveStockRequest, opts ...grpc.CallOption) (*ReserveStockResponse, error)
-	// ReleaseStock returns previously reserved quantities to stock.
+	// ReleaseStock returns the reserved quantities to stock. The call is
+	// idempotent: releasing twice or releasing an unknown reservation is not an
+	// error, and a reservation released before it was made can no longer be made.
 	ReleaseStock(ctx context.Context, in *ReleaseStockRequest, opts ...grpc.CallOption) (*ReleaseStockResponse, error)
 }
 
@@ -102,10 +106,14 @@ type CatalogServiceServer interface {
 	// GetProducts returns the products with the given ids. Unknown ids are skipped.
 	GetProducts(context.Context, *GetProductsRequest) (*GetProductsResponse, error)
 	// ReserveStock takes the requested quantities out of stock, all or nothing.
-	// It fails with NOT_FOUND for an unknown product and with FAILED_PRECONDITION
-	// when there is not enough stock.
+	// It fails with NOT_FOUND for an unknown product, with FAILED_PRECONDITION
+	// when there is not enough stock and with ABORTED when the reservation was
+	// already released. The call is idempotent: a repeat with the same reservation_id returns the
+	// stored reservation and does not touch the stock again.
 	ReserveStock(context.Context, *ReserveStockRequest) (*ReserveStockResponse, error)
-	// ReleaseStock returns previously reserved quantities to stock.
+	// ReleaseStock returns the reserved quantities to stock. The call is
+	// idempotent: releasing twice or releasing an unknown reservation is not an
+	// error, and a reservation released before it was made can no longer be made.
 	ReleaseStock(context.Context, *ReleaseStockRequest) (*ReleaseStockResponse, error)
 	mustEmbedUnimplementedCatalogServiceServer()
 }
