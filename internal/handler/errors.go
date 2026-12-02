@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/masesmirnov/express-orders/internal/auth"
 	"github.com/masesmirnov/express-orders/internal/order"
 )
 
@@ -15,6 +16,10 @@ const (
 	codeInvalidQuery            = "INVALID_QUERY"
 	codeValidation              = "VALIDATION_ERROR"
 	codeInvalidStatus           = "INVALID_STATUS"
+	codeUnauthorized            = "UNAUTHORIZED"
+	codeInvalidCredentials      = "INVALID_CREDENTIALS"
+	codeForbidden               = "FORBIDDEN"
+	codeLoginTaken              = "LOGIN_TAKEN"
 	codeOrderNotFound           = "ORDER_NOT_FOUND"
 	codeInvalidStatusTransition = "INVALID_STATUS_TRANSITION"
 	codeConcurrentUpdate        = "CONCURRENT_UPDATE"
@@ -25,8 +30,9 @@ const (
 )
 
 var (
-	errInvalidJSON = errors.New("request body must be valid JSON")
-	errInvalidID   = errors.New("order id must be a positive integer")
+	errInvalidJSON  = errors.New("request body must be valid JSON")
+	errInvalidID    = errors.New("order id must be a positive integer")
+	errMissingToken = errors.New("authorization token is required")
 )
 
 type ErrorResponse struct {
@@ -42,6 +48,20 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeInvalidID})
 	case errors.Is(err, order.ErrInvalidFilter):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeInvalidQuery})
+	case errors.Is(err, errMissingToken):
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		writeJSON(w, http.StatusUnauthorized, ErrorResponse{Error: err.Error(), Code: codeUnauthorized})
+	case errors.Is(err, auth.ErrInvalidToken):
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		writeJSON(w, http.StatusUnauthorized, ErrorResponse{Error: "token is invalid or expired", Code: codeUnauthorized})
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		writeJSON(w, http.StatusUnauthorized, ErrorResponse{Error: auth.ErrInvalidCredentials.Error(), Code: codeInvalidCredentials})
+	case errors.Is(err, auth.ErrInvalidUser):
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
+	case errors.Is(err, auth.ErrLoginTaken):
+		writeJSON(w, http.StatusConflict, ErrorResponse{Error: auth.ErrLoginTaken.Error(), Code: codeLoginTaken})
+	case errors.Is(err, order.ErrForbidden):
+		writeJSON(w, http.StatusForbidden, ErrorResponse{Error: err.Error(), Code: codeForbidden})
 	case errors.Is(err, order.ErrInvalidOrder):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
 	case errors.Is(err, order.ErrInvalidStatus):

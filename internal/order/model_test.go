@@ -61,7 +61,7 @@ func TestNew_DoesNotShareItemsWithCaller(t *testing.T) {
 
 	items := []order.Item{{Name: "Keyboard", Quantity: 1, Price: 500000}}
 
-	created, err := order.New(items, time.Now())
+	created, err := order.New(1, items, time.Now())
 	require.NoError(t, err)
 	items[0].Name = "changed"
 
@@ -71,7 +71,7 @@ func TestNew_DoesNotShareItemsWithCaller(t *testing.T) {
 func TestOrder_ChangeStatus_KeepsOrderOnError(t *testing.T) {
 	t.Parallel()
 
-	created, err := order.New([]order.Item{{Name: "Keyboard", Quantity: 1, Price: 500000}}, time.Now())
+	created, err := order.New(1, []order.Item{{Name: "Keyboard", Quantity: 1, Price: 500000}}, time.Now())
 	require.NoError(t, err)
 
 	err = created.ChangeStatus(order.StatusCompleted, time.Now())

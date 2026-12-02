@@ -18,15 +18,29 @@ type Config struct {
 	RequestTimeout    time.Duration
 	ShutdownTimeout   time.Duration
 	LogLevel          slog.Level
+	JWTSecret         string
+	JWTTTL            time.Duration
+	OperatorLogin     string
+	OperatorPassword  string
 }
 
 func Load() (Config, error) {
 	cfg := Config{
 		HTTPAddr:    envOrDefault("HTTP_ADDR", ":8080"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
+
+		JWTSecret:        os.Getenv("JWT_SECRET"),
+		OperatorLogin:    os.Getenv("OPERATOR_LOGIN"),
+		OperatorPassword: os.Getenv("OPERATOR_PASSWORD"),
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is required")
+	}
+	if cfg.JWTSecret == "" {
+		return Config{}, errors.New("JWT_SECRET is required")
+	}
+	if cfg.OperatorLogin != "" && cfg.OperatorPassword == "" {
+		return Config{}, errors.New("OPERATOR_PASSWORD is required when OPERATOR_LOGIN is set")
 	}
 
 	maxConns, err := envInt("DB_MAX_CONNS", 10)
@@ -49,6 +63,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if cfg.ShutdownTimeout, err = envDuration("SHUTDOWN_TIMEOUT", 10*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.JWTTTL, err = envDuration("JWT_TTL", time.Hour); err != nil {
 		return Config{}, err
 	}
 

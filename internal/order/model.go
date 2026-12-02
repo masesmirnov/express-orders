@@ -60,6 +60,7 @@ type StatusChange struct {
 
 type Order struct {
 	ID         int64          `json:"id" example:"1"`
+	CustomerID int64          `json:"customer_id" example:"1"`
 	Items      []Item         `json:"items"`
 	TotalPrice int64          `json:"total_price" example:"500000"`
 	Status     Status         `json:"status" example:"new"`
@@ -68,7 +69,7 @@ type Order struct {
 	Version    int            `json:"-"`
 }
 
-func New(items []Item, now time.Time) (Order, error) {
+func New(customerID int64, items []Item, now time.Time) (Order, error) {
 	if len(items) == 0 {
 		return Order{}, fmt.Errorf("%w: order must contain at least one item", ErrInvalidOrder)
 	}
@@ -85,6 +86,7 @@ func New(items []Item, now time.Time) (Order, error) {
 	}
 
 	return Order{
+		CustomerID: customerID,
 		Items:      slices.Clone(items),
 		TotalPrice: total,
 		Status:     StatusNew,
@@ -121,7 +123,17 @@ const (
 )
 
 type ListFilter struct {
-	Status Status
-	Limit  int
-	Offset int
+	CustomerID int64
+	Status     Status
+	Limit      int
+	Offset     int
+}
+
+type Actor struct {
+	UserID   int64
+	Operator bool
+}
+
+func (a Actor) CanSee(o Order) bool {
+	return a.Operator || o.CustomerID == a.UserID
 }

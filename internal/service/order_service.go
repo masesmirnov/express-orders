@@ -19,8 +19,8 @@ func NewOrderService(repository order.Repository) *OrderService {
 	return &OrderService{repository: repository}
 }
 
-func (s *OrderService) Create(ctx context.Context, input order.CreateOrderInput) (order.Order, error) {
-	created, err := order.New(input.Items, now())
+func (s *OrderService) Create(ctx context.Context, actor order.Actor, input order.CreateOrderInput) (order.Order, error) {
+	created, err := order.New(actor.UserID, input.Items, now())
 	if err != nil {
 		return order.Order{}, err
 	}
@@ -32,15 +32,18 @@ func (s *OrderService) Create(ctx context.Context, input order.CreateOrderInput)
 	return saved, nil
 }
 
-func (s *OrderService) GetByID(ctx context.Context, id int64) (order.Order, error) {
+func (s *OrderService) GetByID(ctx context.Context, actor order.Actor, id int64) (order.Order, error) {
 	found, err := s.repository.GetByID(ctx, id)
 	if err != nil {
 		return order.Order{}, fmt.Errorf("get order %d: %w", id, err)
 	}
+	if !actor.CanSee(found) {
+		return order.Order{}, fmt.Errorf("get order %d: %w", id, order.ErrOrderNotFound)
+	}
 	return found, nil
 }
 
-func (s *OrderService) List(ctx context.Context, filter order.ListFilter) ([]order.Order, error) {
+func (s *OrderService) List(ctx context.Context, actor order.Actor, filter order.ListFilter) ([]order.Order, error) {
 	if filter.Status != "" && !filter.Status.Valid() {
 		return nil, fmt.Errorf("%w: %q", order.ErrInvalidStatus, filter.Status)
 	}
@@ -53,6 +56,9 @@ func (s *OrderService) List(ctx context.Context, filter order.ListFilter) ([]ord
 	if filter.Offset < 0 {
 		return nil, fmt.Errorf("%w: offset must not be negative", order.ErrInvalidFilter)
 	}
+	if !actor.Operator {
+		filter.CustomerID = actor.UserID
+	}
 
 	orders, err := s.repository.List(ctx, filter)
 	if err != nil {
@@ -61,7 +67,11 @@ func (s *OrderService) List(ctx context.Context, filter order.ListFilter) ([]ord
 	return orders, nil
 }
 
-func (s *OrderService) UpdateStatus(ctx context.Context, id int64, status order.Status) (order.Order, error) {
+func (s *OrderService) UpdateStatus(ctx context.Context, actor order.Actor, id int64, status order.Status) (order.Order, error) {
+	if !actor.Operator {
+		return order.Order{}, fmt.Errorf("%w: only an operator can change the order status", order.ErrForbidden)
+	}
+
 	for attempt := 0; attempt < statusUpdateAttempts; attempt++ {
 		current, err := s.repository.GetByID(ctx, id)
 		if err != nil {
@@ -83,10 +93,10 @@ func (s *OrderService) UpdateStatus(ctx context.Context, id int64, status order.
 	return order.Order{}, fmt.Errorf("update order %d: %w", id, order.ErrConcurrentUpdate)
 }
 
-func (s *OrderService) History(ctx context.Context, id int64) ([]order.StatusChange, error) {
-	found, err := s.repository.GetByID(ctx, id)
+func (s *OrderService) History(ctx context.Context, actor order.Actor, id int64) ([]order.StatusChange, error) {
+	found, err := s.GetByID(ctx, actor, id)
 	if err != nil {
-		return nil, fmt.Errorf("get order %d: %w", id, err)
+		return nil, err
 	}
 	return found.History, nil
 }

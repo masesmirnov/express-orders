@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -12,19 +14,31 @@ import (
 	"time"
 
 	_ "github.com/masesmirnov/express-orders/docs"
+	"github.com/masesmirnov/express-orders/internal/auth"
 	"github.com/masesmirnov/express-orders/internal/config"
 	"github.com/masesmirnov/express-orders/internal/handler"
 	"github.com/masesmirnov/express-orders/internal/repository/postgres"
 	"github.com/masesmirnov/express-orders/internal/service"
 )
 
-//	@title			Сервис заказов
-//	@version		1.0
-//	@description	Backend-сервис заказов: создание заказа, получение заказа и списка, смена статуса и история статусов.
-//	@BasePath		/
+//	@title						Сервис заказов
+//	@version					1.0
+//	@description				Backend-сервис заказов: создание заказа, получение заказа и списка, смена статуса и история статусов.
+//	@BasePath					/
+//	@securityDefinitions.apikey	BearerAuth
+//	@in							header
+//	@name						Authorization
+//	@description				Токен из /api/v1/auth/login в виде "Bearer <токен>"
 
 func main() {
-	if err := run(); err != nil {
+	healthcheck := flag.Bool("healthcheck", false, "check that the running service is ready and exit")
+	flag.Parse()
+
+	action := run
+	if *healthcheck {
+		action = checkReady
+	}
+	if err := action(); err != nil {
 		fmt.Fprintln(os.Stderr, "orders:", err)
 		os.Exit(1)
 	}
@@ -54,10 +68,28 @@ func run() error {
 		logger.Info("database connections closed")
 	}()
 
-	orderService := service.NewOrderService(postgres.NewOrderRepository(pool))
+	tokens, err := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
+	if err != nil {
+		return fmt.Errorf("configure tokens: %w", err)
+	}
+	authService := auth.NewService(postgres.NewUserRepository(pool), tokens)
+	if cfg.OperatorLogin != "" {
+		operator := auth.Credentials{Login: cfg.OperatorLogin, Password: cfg.OperatorPassword}
+		if err := authService.EnsureOperator(ctx, operator); err != nil {
+			return fmt.Errorf("create operator: %w", err)
+		}
+	}
+
 	server := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           handler.NewRouter(orderService, pool, logger, cfg.RequestTimeout),
+		Addr: cfg.HTTPAddr,
+		Handler: handler.NewRouter(handler.Dependencies{
+			Orders:         service.NewOrderService(postgres.NewOrderRepository(pool)),
+			Auth:           authService,
+			Tokens:         tokens,
+			Storage:        pool,
+			Logger:         logger,
+			RequestTimeout: cfg.RequestTimeout,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      cfg.RequestTimeout + 5*time.Second,
@@ -87,5 +119,24 @@ func run() error {
 		return fmt.Errorf("HTTP server: %w", err)
 	}
 	logger.Info("HTTP server stopped, all active requests completed")
+	return nil
+}
+
+func checkReady() error {
+	_, port, err := net.SplitHostPort(os.Getenv("HTTP_ADDR"))
+	if err != nil {
+		port = "8080"
+	}
+
+	client := http.Client{Timeout: 2 * time.Second}
+	response, err := client.Get("http://127.0.0.1:" + port + "/ready")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = response.Body.Close() }()
+
+	if response.StatusCode != http.StatusOK {
+		return fmt.Errorf("service is not ready: %s", response.Status)
+	}
 	return nil
 }

@@ -24,6 +24,8 @@ const maxBodyBytes = 1 << 20
 //	@Success		201		{object}	order.Order
 //	@Failure		400		{object}	ErrorResponse	"Некорректный JSON или невалидные данные"
 //	@Failure		500		{object}	ErrorResponse
+//	@Security		BearerAuth
+//	@Failure		401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Router			/api/v1/orders [post]
 func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 	var input order.CreateOrderInput
@@ -32,7 +34,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created, err := h.service.Create(r.Context(), input)
+	created, err := h.orders.Create(r.Context(), actorFrom(r.Context()), input)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
@@ -52,6 +54,8 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 //	@Success		200		{array}		order.Order
 //	@Failure		400		{object}	ErrorResponse	"Некорректные параметры списка"
 //	@Failure		500		{object}	ErrorResponse
+//	@Security		BearerAuth
+//	@Failure		401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Router			/api/v1/orders [get]
 func (h *Handler) listOrders(w http.ResponseWriter, r *http.Request) {
 	filter, err := listFilter(r)
@@ -60,7 +64,7 @@ func (h *Handler) listOrders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	orders, err := h.service.List(r.Context(), filter)
+	orders, err := h.orders.List(r.Context(), actorFrom(r.Context()), filter)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
@@ -78,6 +82,8 @@ func (h *Handler) listOrders(w http.ResponseWriter, r *http.Request) {
 //	@Failure	400	{object}	ErrorResponse	"Некорректный идентификатор"
 //	@Failure	404	{object}	ErrorResponse	"Заказ не найден"
 //	@Failure	500	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Failure	401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Router		/api/v1/orders/{id} [get]
 func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request) {
 	id, err := orderID(r)
@@ -86,7 +92,7 @@ func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	found, err := h.service.GetByID(r.Context(), id)
+	found, err := h.orders.GetByID(r.Context(), actorFrom(r.Context()), id)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
@@ -108,6 +114,9 @@ func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request) {
 //	@Failure		404		{object}	ErrorResponse	"Заказ не найден"
 //	@Failure		409		{object}	ErrorResponse	"Недопустимый переход статуса"
 //	@Failure		500		{object}	ErrorResponse
+//	@Security		BearerAuth
+//	@Failure		401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
+//	@Failure		403	{object}	ErrorResponse	"Статус меняет только оператор"
 //	@Router			/api/v1/orders/{id}/status [patch]
 func (h *Handler) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 	id, err := orderID(r)
@@ -122,7 +131,7 @@ func (h *Handler) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	updated, err := h.service.UpdateStatus(r.Context(), id, input.Status)
+	updated, err := h.orders.UpdateStatus(r.Context(), actorFrom(r.Context()), id, input.Status)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
@@ -140,6 +149,8 @@ func (h *Handler) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 //	@Failure	400	{object}	ErrorResponse	"Некорректный идентификатор"
 //	@Failure	404	{object}	ErrorResponse	"Заказ не найден"
 //	@Failure	500	{object}	ErrorResponse
+//	@Security	BearerAuth
+//	@Failure	401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Router		/api/v1/orders/{id}/history [get]
 func (h *Handler) orderHistory(w http.ResponseWriter, r *http.Request) {
 	id, err := orderID(r)
@@ -148,7 +159,7 @@ func (h *Handler) orderHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	history, err := h.service.History(r.Context(), id)
+	history, err := h.orders.History(r.Context(), actorFrom(r.Context()), id)
 	if err != nil {
 		h.writeError(w, r, err)
 		return

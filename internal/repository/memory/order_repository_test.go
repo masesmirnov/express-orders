@@ -16,7 +16,7 @@ import (
 func newOrder(t *testing.T) order.Order {
 	t.Helper()
 
-	created, err := order.New([]order.Item{{Name: "Keyboard", Quantity: 1, Price: 500000}}, time.Now().UTC())
+	created, err := order.New(1, []order.Item{{Name: "Keyboard", Quantity: 1, Price: 500000}}, time.Now().UTC())
 	require.NoError(t, err)
 	return created
 }

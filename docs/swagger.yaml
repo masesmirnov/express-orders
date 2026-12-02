@@ -1,5 +1,50 @@
 basePath: /
 definitions:
+  auth.Credentials:
+    properties:
+      login:
+        example: anna
+        type: string
+      password:
+        example: correct-horse-battery
+        type: string
+    type: object
+  auth.Role:
+    enum:
+    - customer
+    - operator
+    type: string
+    x-enum-varnames:
+    - RoleCustomer
+    - RoleOperator
+  auth.Token:
+    properties:
+      access_token:
+        example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        type: string
+      expires_in:
+        example: 3600
+        type: integer
+      token_type:
+        example: Bearer
+        type: string
+    type: object
+  auth.User:
+    properties:
+      created_at:
+        example: "2026-12-03T10:15:00Z"
+        type: string
+      id:
+        example: 1
+        type: integer
+      login:
+        example: anna
+        type: string
+      role:
+        allOf:
+        - $ref: '#/definitions/auth.Role'
+        example: customer
+    type: object
   handler.ErrorResponse:
     properties:
       code:
@@ -39,6 +84,9 @@ definitions:
       created_at:
         example: "2026-12-03T10:15:00Z"
         type: string
+      customer_id:
+        example: 1
+        type: integer
       id:
         example: 1
         type: integer
@@ -90,6 +138,76 @@ info:
   title: Сервис заказов
   version: "1.0"
 paths:
+  /api/v1/auth/login:
+    post:
+      consumes:
+      - application/json
+      description: 'Возвращает JWT. Его передают в заголовке Authorization: Bearer
+        <токен>.'
+      parameters:
+      - description: Логин и пароль
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.Credentials'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/auth.Token'
+        "400":
+          description: Некорректный JSON
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Неверный логин или пароль
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: Получить токен доступа
+      tags:
+      - auth
+  /api/v1/auth/register:
+    post:
+      consumes:
+      - application/json
+      description: Логин от 3 до 64 символов, пароль от 8 до 72. Пароль хранится только
+        в виде bcrypt-хэша.
+      parameters:
+      - description: Логин и пароль
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.Credentials'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/auth.User'
+        "400":
+          description: Некорректный JSON, логин или пароль
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "409":
+          description: Логин уже занят
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: Зарегистрировать покупателя
+      tags:
+      - auth
   /api/v1/orders:
     get:
       description: Заказы идут в порядке создания. Без параметров отдаются первые
@@ -127,10 +245,16 @@ paths:
           description: Некорректные параметры списка
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
       summary: Получить список заказов
       tags:
       - orders
@@ -157,10 +281,16 @@ paths:
           description: Некорректный JSON или невалидные данные
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
       summary: Создать заказ
       tags:
       - orders
@@ -183,6 +313,10 @@ paths:
           description: Некорректный идентификатор
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
         "404":
           description: Заказ не найден
           schema:
@@ -191,6 +325,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
       summary: Получить заказ
       tags:
       - orders
@@ -215,6 +351,10 @@ paths:
           description: Некорректный идентификатор
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
         "404":
           description: Заказ не найден
           schema:
@@ -223,6 +363,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
       summary: Получить историю статусов заказа
       tags:
       - orders
@@ -255,6 +397,14 @@ paths:
           description: Некорректный JSON, идентификатор или статус
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "403":
+          description: Статус меняет только оператор
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
         "404":
           description: Заказ не найден
           schema:
@@ -267,6 +417,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
       summary: Изменить статус заказа
       tags:
       - orders
@@ -300,4 +452,10 @@ paths:
       summary: Проверка готовности принимать запросы
       tags:
       - health
+securityDefinitions:
+  BearerAuth:
+    description: Токен из /api/v1/auth/login в виде "Bearer <токен>"
+    in: header
+    name: Authorization
+    type: apiKey
 swagger: "2.0"

@@ -9,4 +9,5 @@ var (
 	ErrInvalidFilter           = errors.New("invalid filter")
 	ErrInvalidStatusTransition = errors.New("status transition is not allowed")
 	ErrConcurrentUpdate        = errors.New("order was changed by another request")
+	ErrForbidden               = errors.New("access denied")
 )

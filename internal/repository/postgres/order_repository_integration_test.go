@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/masesmirnov/express-orders/internal/auth"
 	"github.com/masesmirnov/express-orders/internal/handler"
 	"github.com/masesmirnov/express-orders/internal/order"
 	"github.com/masesmirnov/express-orders/internal/repository/postgres"
@@ -30,6 +31,9 @@ import (
 var (
 	pool        *pgxpool.Pool
 	databaseURL string
+
+	customer = order.Actor{UserID: 1}
+	operator = order.Actor{UserID: 2, Operator: true}
 )
 
 func TestMain(m *testing.M) {
@@ -72,7 +76,11 @@ func run(m *testing.M) int {
 func newRepository(t *testing.T) *postgres.OrderRepository {
 	t.Helper()
 
-	_, err := pool.Exec(context.Background(), `TRUNCATE orders RESTART IDENTITY CASCADE`)
+	_, err := pool.Exec(context.Background(), `TRUNCATE users, orders RESTART IDENTITY CASCADE`)
+	require.NoError(t, err)
+	_, err = pool.Exec(context.Background(),
+		`INSERT INTO users (login, password_hash, role, created_at)
+		 VALUES ('anna', 'hash', 'customer', now()), ('operator', 'hash', 'operator', now())`)
 	require.NoError(t, err)
 	return postgres.NewOrderRepository(pool)
 }
@@ -80,7 +88,7 @@ func newRepository(t *testing.T) *postgres.OrderRepository {
 func newOrder(t *testing.T) order.Order {
 	t.Helper()
 
-	created, err := order.New([]order.Item{
+	created, err := order.New(1, []order.Item{
 		{Name: "Keyboard", Quantity: 2, Price: 500000},
 		{Name: "Mouse", Quantity: 1, Price: 150000},
 	}, time.Now().UTC().Truncate(time.Microsecond))
@@ -207,9 +215,9 @@ func TestUpdate(t *testing.T) {
 
 func TestUpdateStatus_ConcurrentClients(t *testing.T) {
 	svc := service.NewOrderService(newRepository(t))
-	created, err := svc.Create(context.Background(), order.CreateOrderInput{Items: newOrder(t).Items})
+	created, err := svc.Create(context.Background(), customer, order.CreateOrderInput{Items: newOrder(t).Items})
 	require.NoError(t, err)
-	_, err = svc.UpdateStatus(context.Background(), created.ID, order.StatusProcessing)
+	_, err = svc.UpdateStatus(context.Background(), operator, created.ID, order.StatusProcessing)
 	require.NoError(t, err)
 
 	const clients = 20
@@ -224,7 +232,7 @@ func TestUpdateStatus_ConcurrentClients(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := svc.UpdateStatus(context.Background(), created.ID, next)
+			_, err := svc.UpdateStatus(context.Background(), operator, created.ID, next)
 			results <- err
 		}()
 	}
@@ -239,7 +247,7 @@ func TestUpdateStatus_ConcurrentClients(t *testing.T) {
 	}
 	assert.Equal(t, 1, succeeded)
 
-	history, err := svc.History(context.Background(), created.ID)
+	history, err := svc.History(context.Background(), operator, created.ID)
 	require.NoError(t, err)
 	assert.Len(t, history, 3)
 }
@@ -255,46 +263,95 @@ func TestCancelledContextStopsQuery(t *testing.T) {
 	assert.Zero(t, count(t, "orders"))
 }
 
-func TestAPI_OrderLifecycle(t *testing.T) {
-	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	router := handler.NewRouter(service.NewOrderService(newRepository(t)), pool, logger, 5*time.Second)
+func TestUserRepository(t *testing.T) {
+	newRepository(t)
+	users := postgres.NewUserRepository(pool)
+	boris := auth.User{Login: "boris", PasswordHash: "hash", Role: auth.RoleCustomer, CreatedAt: time.Now().UTC().Truncate(time.Microsecond)}
 
-	call := func(method, path, body string) *httptest.ResponseRecorder {
+	created, err := users.Create(context.Background(), boris)
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), created.ID)
+
+	found, err := users.GetByLogin(context.Background(), "boris")
+	require.NoError(t, err)
+	assert.Equal(t, created, found)
+
+	_, err = users.Create(context.Background(), boris)
+	require.ErrorIs(t, err, auth.ErrLoginTaken)
+
+	_, err = users.GetByLogin(context.Background(), "nobody")
+	require.ErrorIs(t, err, auth.ErrUserNotFound)
+}
+
+func TestAPI_OrderLifecycle(t *testing.T) {
+	orders := newRepository(t)
+	tokens, err := auth.NewTokenManager("test-secret-that-is-long-enough-32b", time.Hour)
+	require.NoError(t, err)
+	authService := auth.NewService(postgres.NewUserRepository(pool), tokens)
+	require.NoError(t, authService.EnsureOperator(context.Background(), auth.Credentials{Login: "chief", Password: "chief-password"}))
+
+	router := handler.NewRouter(handler.Dependencies{
+		Orders:         service.NewOrderService(orders),
+		Auth:           authService,
+		Tokens:         tokens,
+		Storage:        pool,
+		Logger:         slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		RequestTimeout: 5 * time.Second,
+	})
+
+	call := func(token, method, path, body string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		if token != "" {
+			request.Header.Set("Authorization", "Bearer "+token)
+		}
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, request)
 		return response
 	}
+	login := func(credentials string) string {
+		response := call("", http.MethodPost, "/api/v1/auth/login", credentials)
+		require.Equal(t, http.StatusOK, response.Code)
+		var token auth.Token
+		require.NoError(t, json.NewDecoder(response.Body).Decode(&token))
+		return token.AccessToken
+	}
 
-	ready := call(http.MethodGet, "/ready", "")
-	require.Equal(t, http.StatusOK, ready.Code)
+	require.Equal(t, http.StatusOK, call("", http.MethodGet, "/ready", "").Code)
+	require.Equal(t, http.StatusUnauthorized, call("", http.MethodGet, "/api/v1/orders", "").Code)
 
-	created := call(http.MethodPost, "/api/v1/orders", `{"items":[{"name":"Keyboard","quantity":2,"price":500000}]}`)
+	buyer := `{"login":"buyer","password":"buyer-password"}`
+	require.Equal(t, http.StatusCreated, call("", http.MethodPost, "/api/v1/auth/register", buyer).Code)
+	require.Equal(t, http.StatusConflict, call("", http.MethodPost, "/api/v1/auth/register", buyer).Code)
+	buyerToken := login(buyer)
+	chiefToken := login(`{"login":"chief","password":"chief-password"}`)
+
+	created := call(buyerToken, http.MethodPost, "/api/v1/orders", `{"items":[{"name":"Keyboard","quantity":2,"price":500000}]}`)
 	require.Equal(t, http.StatusCreated, created.Code)
 	var saved order.Order
 	require.NoError(t, json.NewDecoder(created.Body).Decode(&saved))
 	assert.Equal(t, int64(1000000), saved.TotalPrice)
 
 	path := fmt.Sprintf("/api/v1/orders/%d", saved.ID)
-	require.Equal(t, http.StatusOK, call(http.MethodGet, path, "").Code)
-	require.Equal(t, http.StatusOK, call(http.MethodPatch, path+"/status", `{"status":"processing"}`).Code)
-	require.Equal(t, http.StatusOK, call(http.MethodPatch, path+"/status", `{"status":"completed"}`).Code)
-	require.Equal(t, http.StatusConflict, call(http.MethodPatch, path+"/status", `{"status":"cancelled"}`).Code)
-	require.Equal(t, http.StatusNotFound, call(http.MethodGet, "/api/v1/orders/999", "").Code)
+	require.Equal(t, http.StatusOK, call(buyerToken, http.MethodGet, path, "").Code)
+	require.Equal(t, http.StatusForbidden, call(buyerToken, http.MethodPatch, path+"/status", `{"status":"processing"}`).Code)
+	require.Equal(t, http.StatusOK, call(chiefToken, http.MethodPatch, path+"/status", `{"status":"processing"}`).Code)
+	require.Equal(t, http.StatusOK, call(chiefToken, http.MethodPatch, path+"/status", `{"status":"completed"}`).Code)
+	require.Equal(t, http.StatusConflict, call(chiefToken, http.MethodPatch, path+"/status", `{"status":"cancelled"}`).Code)
+	require.Equal(t, http.StatusNotFound, call(chiefToken, http.MethodGet, "/api/v1/orders/999", "").Code)
 
-	history := call(http.MethodGet, path+"/history", "")
+	history := call(buyerToken, http.MethodGet, path+"/history", "")
 	require.Equal(t, http.StatusOK, history.Code)
 	var changes []order.StatusChange
 	require.NoError(t, json.NewDecoder(history.Body).Decode(&changes))
 	require.Len(t, changes, 3)
 	assert.Equal(t, order.StatusCompleted, changes[2].Status)
 
-	list := call(http.MethodGet, "/api/v1/orders?status=completed", "")
+	list := call(buyerToken, http.MethodGet, "/api/v1/orders?status=completed", "")
 	require.Equal(t, http.StatusOK, list.Code)
-	var orders []order.Order
-	require.NoError(t, json.NewDecoder(list.Body).Decode(&orders))
-	require.Len(t, orders, 1)
-	assert.Equal(t, saved.ID, orders[0].ID)
+	var found []order.Order
+	require.NoError(t, json.NewDecoder(list.Body).Decode(&found))
+	require.Len(t, found, 1)
+	assert.Equal(t, saved.ID, found[0].ID)
 }
 
 func TestMigrations_DownAndUpAgain(t *testing.T) {

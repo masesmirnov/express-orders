@@ -52,6 +52,9 @@ func (r *OrderRepository) List(_ context.Context, filter order.ListFilter) ([]or
 		if filter.Status != "" && item.Status != filter.Status {
 			continue
 		}
+		if filter.CustomerID != 0 && item.CustomerID != filter.CustomerID {
+			continue
+		}
 		if skipped < filter.Offset {
 			skipped++
 			continue
