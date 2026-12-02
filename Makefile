@@ -4,7 +4,7 @@ TEST_DATABASE_URL ?= postgres://orders:orders@localhost:5432/orders_test?sslmode
 export DATABASE_URL
 export TEST_DATABASE_URL
 
-.PHONY: run build test test-integration race cover fmt vet lint swagger check db-up db-down migrate-up migrate-down migrate-status
+.PHONY: run build test test-integration race cover fmt vet lint swagger check up down db-up db-down migrate-up migrate-down migrate-status
 
 run:
 	go run ./cmd/api
@@ -38,6 +38,12 @@ swagger:
 	go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g cmd/api/main.go -o docs --parseInternal
 
 check: fmt vet test build
+
+up:
+	docker compose up -d --build --wait
+
+down:
+	docker compose down
 
 db-up:
 	docker compose up -d --wait postgres

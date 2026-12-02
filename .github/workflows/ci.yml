@@ -56,3 +56,6 @@ jobs:
 
       - name: Build
         run: go build ./...
+
+      - name: Docker image
+        run: docker build -t express-orders:ci .
