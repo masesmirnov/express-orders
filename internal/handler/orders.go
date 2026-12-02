@@ -42,6 +42,28 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, created)
 }
 
+// checkoutOrder godoc
+//
+//	@Summary		Оформить заказ из корзины
+//	@Description	Берёт корзину покупателя, резервирует товары в каталоге, создаёт заказ с названиями и ценами на момент резерва и очищает корзину.
+//	@Tags			orders
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Success		201	{object}	order.Order
+//	@Failure		400	{object}	ErrorResponse	"Корзина пуста"
+//	@Failure		401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
+//	@Failure		409	{object}	ErrorResponse	"Товара не хватает или он снят с продажи"
+//	@Failure		503	{object}	ErrorResponse	"Каталог или корзина недоступны"
+//	@Router			/api/v1/orders/checkout [post]
+func (h *Handler) checkoutOrder(w http.ResponseWriter, r *http.Request) {
+	created, err := h.orders.Checkout(r.Context(), actorFrom(r.Context()))
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
 // listOrders godoc
 //
 //	@Summary		Получить список заказов

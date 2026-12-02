@@ -2,12 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
-	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -16,14 +13,16 @@ import (
 	_ "github.com/masesmirnov/express-orders/docs"
 	"github.com/masesmirnov/express-orders/internal/auth"
 	"github.com/masesmirnov/express-orders/internal/config"
+	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/handler"
+	"github.com/masesmirnov/express-orders/internal/httpserver"
 	"github.com/masesmirnov/express-orders/internal/repository/postgres"
 	"github.com/masesmirnov/express-orders/internal/service"
 )
 
-//	@title						Сервис заказов
+//	@title						Экспресс-заказы
 //	@version					1.0
-//	@description				Backend-сервис заказов: создание заказа, получение заказа и списка, смена статуса и история статусов.
+//	@description				Заказ продуктов из магазина: каталог с остатками, корзина, оформление заказа с резервом товара, статусы и история. Маршруты каталога и корзины обслуживает шлюз.
 //	@BasePath					/
 //	@securityDefinitions.apikey	BearerAuth
 //	@in							header
@@ -80,63 +79,45 @@ func run() error {
 		}
 	}
 
-	server := &http.Server{
-		Addr: cfg.HTTPAddr,
-		Handler: handler.NewRouter(handler.Dependencies{
-			Orders:         service.NewOrderService(postgres.NewOrderRepository(pool)),
-			Auth:           authService,
-			Tokens:         tokens,
-			Storage:        pool,
-			Logger:         logger,
-			RequestTimeout: cfg.RequestTimeout,
-		}),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      cfg.RequestTimeout + 5*time.Second,
-		IdleTimeout:       60 * time.Second,
+	var checkout *service.Checkout
+	if cfg.CatalogAddr != "" {
+		catalogConn, err := grpcclient.Dial(cfg.CatalogAddr)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = catalogConn.Close() }()
+
+		cartConn, err := grpcclient.Dial(cfg.CartAddr)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = cartConn.Close() }()
+
+		checkout = &service.Checkout{
+			Cart:   grpcclient.NewCart(cartConn),
+			Stock:  grpcclient.NewCatalog(catalogConn),
+			Logger: logger,
+		}
 	}
 
-	serverErr := make(chan error, 1)
-	go func() {
-		logger.Info("HTTP server started", slog.String("address", cfg.HTTPAddr))
-		serverErr <- server.ListenAndServe()
-	}()
-
-	select {
-	case err := <-serverErr:
-		return fmt.Errorf("HTTP server: %w", err)
-	case <-ctx.Done():
-		logger.Info("shutdown signal received, waiting for active requests")
-	}
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-	defer cancel()
-
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown HTTP server: %w", err)
-	}
-	if err := <-serverErr; !errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("HTTP server: %w", err)
-	}
-	logger.Info("HTTP server stopped, all active requests completed")
-	return nil
+	router := handler.NewRouter(handler.Dependencies{
+		Orders:         service.NewOrderService(postgres.NewOrderRepository(pool), checkout),
+		Auth:           authService,
+		Tokens:         tokens,
+		Storage:        pool,
+		Logger:         logger,
+		RequestTimeout: cfg.RequestTimeout,
+	})
+	return httpserver.Run(ctx, router, httpserver.Config{
+		Address:         cfg.HTTPAddr,
+		RequestTimeout:  cfg.RequestTimeout,
+		ShutdownTimeout: cfg.ShutdownTimeout,
+	}, logger)
 }
 
 func checkReady() error {
-	_, port, err := net.SplitHostPort(os.Getenv("HTTP_ADDR"))
-	if err != nil {
-		port = "8080"
-	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
 
-	client := http.Client{Timeout: 2 * time.Second}
-	response, err := client.Get("http://127.0.0.1:" + port + "/ready")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = response.Body.Close() }()
-
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("service is not ready: %s", response.Status)
-	}
-	return nil
+	return httpserver.LocalReady(os.Getenv("HTTP_ADDR")).Ping(ctx)
 }

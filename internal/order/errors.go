@@ -10,4 +10,8 @@ var (
 	ErrInvalidStatusTransition = errors.New("status transition is not allowed")
 	ErrConcurrentUpdate        = errors.New("order was changed by another request")
 	ErrForbidden               = errors.New("access denied")
+	ErrEmptyCart               = errors.New("cart is empty")
+	ErrOutOfStock              = errors.New("not enough stock")
+	ErrProductUnavailable      = errors.New("product is no longer available")
+	ErrCheckoutUnavailable     = errors.New("checkout is temporarily unavailable")
 )

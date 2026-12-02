@@ -54,6 +54,58 @@ definitions:
         example: 'status transition is not allowed: from completed to processing'
         type: string
     type: object
+  handler.cartItemResponse:
+    properties:
+      available:
+        example: true
+        type: boolean
+      name:
+        example: Молоко 3,2% 930 мл
+        type: string
+      price:
+        example: 8990
+        type: integer
+      product_id:
+        example: 1
+        type: integer
+      quantity:
+        example: 2
+        type: integer
+      subtotal:
+        example: 17980
+        type: integer
+    type: object
+  handler.cartQuantityRequest:
+    properties:
+      quantity:
+        example: 2
+        type: integer
+    type: object
+  handler.cartResponse:
+    properties:
+      items:
+        items:
+          $ref: '#/definitions/handler.cartItemResponse'
+        type: array
+      total_price:
+        example: 17980
+        type: integer
+    type: object
+  handler.productResponse:
+    properties:
+      id:
+        example: 1
+        type: integer
+      name:
+        example: Молоко 3,2% 930 мл
+        type: string
+      price:
+        example: 8990
+        type: integer
+      stock:
+        example: 40
+        type: integer
+    type: object
   handler.statusResponse:
     properties:
       status:
@@ -74,6 +126,9 @@ definitions:
         type: string
       price:
         example: 500000
+        type: integer
+      product_id:
+        example: 42
         type: integer
       quantity:
         example: 1
@@ -133,9 +188,10 @@ definitions:
     type: object
 info:
   contact: {}
-  description: 'Backend-сервис заказов: создание заказа, получение заказа и списка,
-    смена статуса и история статусов.'
-  title: Сервис заказов
+  description: 'Заказ продуктов из магазина: каталог с остатками, корзина, оформление
+    заказа с резервом товара, статусы и история. Маршруты каталога и корзины обслуживает
+    шлюз.'
+  title: Экспресс-заказы
   version: "1.0"
 paths:
   /api/v1/auth/login:
@@ -208,6 +264,156 @@ paths:
       summary: Зарегистрировать покупателя
       tags:
       - auth
+  /api/v1/cart:
+    delete:
+      responses:
+        "204":
+          description: No Content
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "503":
+          description: Корзина недоступна
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Очистить корзину
+      tags:
+      - cart
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.cartResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "503":
+          description: Корзина или каталог недоступны
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Получить корзину
+      tags:
+      - cart
+  /api/v1/cart/items/{product_id}:
+    delete:
+      parameters:
+      - description: Идентификатор товара
+        in: path
+        name: product_id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.cartResponse'
+        "400":
+          description: Некорректный идентификатор
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "503":
+          description: Корзина или каталог недоступны
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Убрать товар из корзины
+      tags:
+      - cart
+    put:
+      consumes:
+      - application/json
+      description: Количество от 1 до 99. Ноль убирает товар из корзины.
+      parameters:
+      - description: Идентификатор товара
+        in: path
+        name: product_id
+        required: true
+        type: integer
+      - description: Количество
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.cartQuantityRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.cartResponse'
+        "400":
+          description: Некорректный JSON, идентификатор или количество
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "404":
+          description: Такого товара нет
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "503":
+          description: Корзина или каталог недоступны
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Положить товар в корзину или изменить количество
+      tags:
+      - cart
+  /api/v1/catalog/products:
+    get:
+      description: Товары идут по возрастанию идентификатора. Цена в копейках, stock
+        показывает остаток.
+      parameters:
+      - default: 50
+        description: Размер страницы, от 1 до 200
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Сколько товаров пропустить
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handler.productResponse'
+            type: array
+        "400":
+          description: Некорректные параметры списка
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "503":
+          description: Каталог недоступен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: Получить товары магазина
+      tags:
+      - catalog
   /api/v1/orders:
     get:
       description: Заказы идут в порядке создания. Без параметров отдаются первые
@@ -422,6 +628,38 @@ paths:
       summary: Изменить статус заказа
       tags:
       - orders
+  /api/v1/orders/checkout:
+    post:
+      description: Берёт корзину покупателя, резервирует товары в каталоге, создаёт
+        заказ с названиями и ценами на момент резерва и очищает корзину.
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/order.Order'
+        "400":
+          description: Корзина пуста
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "409":
+          description: Товара не хватает или он снят с продажи
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "503":
+          description: Каталог или корзина недоступны
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Оформить заказ из корзины
+      tags:
+      - orders
   /health:
     get:
       description: Отвечает, пока процесс жив. Зависимости не проверяет.
@@ -437,7 +675,8 @@ paths:
       - health
   /ready:
     get:
-      description: Проверяет соединение с базой данных.
+      description: Проверяет соединение с базой данных, у шлюза ещё и доступность
+        сервисов за ним.
       produces:
       - application/json
       responses:
@@ -446,7 +685,7 @@ paths:
           schema:
             $ref: '#/definitions/handler.statusResponse'
         "503":
-          description: База данных недоступна
+          description: База данных или сервис за шлюзом недоступны
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
       summary: Проверка готовности принимать запросы

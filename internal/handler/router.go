@@ -10,6 +10,7 @@ import (
 	httpSwagger "github.com/swaggo/http-swagger/v2"
 
 	"github.com/masesmirnov/express-orders/internal/auth"
+	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/order"
 )
 
@@ -17,6 +18,7 @@ const readinessTimeout = 2 * time.Second
 
 type OrderService interface {
 	Create(ctx context.Context, actor order.Actor, input order.CreateOrderInput) (order.Order, error)
+	Checkout(ctx context.Context, actor order.Actor) (order.Order, error)
 	GetByID(ctx context.Context, actor order.Actor, id int64) (order.Order, error)
 	List(ctx context.Context, actor order.Actor, filter order.ListFilter) ([]order.Order, error)
 	UpdateStatus(ctx context.Context, actor order.Actor, id int64, status order.Status) (order.Order, error)
@@ -40,6 +42,8 @@ type Handler struct {
 	orders  OrderService
 	auth    *auth.Service
 	tokens  *auth.TokenManager
+	catalog *grpcclient.Catalog
+	cart    *grpcclient.Cart
 	storage Pinger
 	logger  *slog.Logger
 }
@@ -67,6 +71,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Route("/orders", func(r chi.Router) {
 			r.Use(h.authenticate)
 			r.Post("/", h.createOrder)
+			r.Post("/checkout", h.checkoutOrder)
 			r.Get("/", h.listOrders)
 			r.Get("/{id}", h.getOrder)
 			r.Patch("/{id}/status", h.updateOrderStatus)
@@ -96,11 +101,11 @@ func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 // ready godoc
 //
 //	@Summary		Проверка готовности принимать запросы
-//	@Description	Проверяет соединение с базой данных.
+//	@Description	Проверяет соединение с базой данных, у шлюза ещё и доступность сервисов за ним.
 //	@Tags			health
 //	@Produce		json
 //	@Success		200	{object}	statusResponse
-//	@Failure		503	{object}	ErrorResponse	"База данных недоступна"
+//	@Failure		503	{object}	ErrorResponse	"База данных или сервис за шлюзом недоступны"
 //	@Router			/ready [get]
 func (h *Handler) ready(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), readinessTimeout)

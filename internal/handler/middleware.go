@@ -7,30 +7,15 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/masesmirnov/express-orders/internal/requestid"
 )
-
-const (
-	requestIDHeader    = "X-Request-ID"
-	maxRequestIDLength = 64
-)
-
-type requestIDKey struct{}
-
-func requestIDFrom(ctx context.Context) string {
-	id, _ := ctx.Value(requestIDKey{}).(string)
-	return id
-}
 
 func requestIDMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := r.Header.Get(requestIDHeader)
-		if id == "" || len(id) > maxRequestIDLength {
-			id = uuid.NewString()
-		}
+		id := requestid.Accept(r.Header.Get(requestid.Header))
 
-		w.Header().Set(requestIDHeader, id)
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id)))
+		w.Header().Set(requestid.Header, id)
+		next.ServeHTTP(w, r.WithContext(requestid.NewContext(r.Context(), id)))
 	})
 }
 
@@ -57,7 +42,7 @@ func requestLoggingMiddleware(logger *slog.Logger) func(http.Handler) http.Handl
 				slog.String("path", r.URL.Path),
 				slog.Int("status", recorder.status),
 				slog.String("duration", time.Since(start).String()),
-				slog.String("request_id", requestIDFrom(r.Context())),
+				slog.String("request_id", requestid.FromContext(r.Context())),
 			)
 		})
 	}
@@ -71,7 +56,7 @@ func recoveryMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 					logger.ErrorContext(r.Context(), "panic recovered",
 						slog.Any("panic", recovered),
 						slog.String("stack", string(debug.Stack())),
-						slog.String("request_id", requestIDFrom(r.Context())),
+						slog.String("request_id", requestid.FromContext(r.Context())),
 					)
 					writeJSON(w, http.StatusInternalServerError, ErrorResponse{Error: "internal server error", Code: codeInternal})
 				}

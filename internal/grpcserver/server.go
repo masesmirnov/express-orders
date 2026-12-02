@@ -9,7 +9,6 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
@@ -19,9 +18,8 @@ import (
 
 	"github.com/masesmirnov/express-orders/internal/cart"
 	"github.com/masesmirnov/express-orders/internal/catalog"
+	"github.com/masesmirnov/express-orders/internal/requestid"
 )
-
-const RequestIDKey = "x-request-id"
 
 func New(logger *slog.Logger) *grpc.Server {
 	server := grpc.NewServer(grpc.ChainUnaryInterceptor(
@@ -70,17 +68,15 @@ func Serve(ctx context.Context, server *grpc.Server, address string, shutdownTim
 	return nil
 }
 
-func requestID(ctx context.Context) string {
-	if values := metadata.ValueFromIncomingContext(ctx, RequestIDKey); len(values) > 0 {
-		return values[0]
-	}
-	return uuid.NewString()
-}
-
 func loggingInterceptor(logger *slog.Logger) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, request any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		start := time.Now()
-		id := requestID(ctx)
+		var incoming string
+		if values := metadata.ValueFromIncomingContext(ctx, requestid.MetadataKey); len(values) > 0 {
+			incoming = values[0]
+		}
+		id := requestid.Accept(incoming)
+		ctx = requestid.NewContext(ctx, id)
 
 		response, err := handler(ctx, request)
 

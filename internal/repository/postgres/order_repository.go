@@ -39,9 +39,9 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 	batch := &pgx.Batch{}
 	for i, item := range value.Items {
 		batch.Queue(
-			`INSERT INTO order_items (order_id, position, name, quantity, price)
-			 VALUES ($1, $2, $3, $4, $5)`,
-			value.ID, i+1, item.Name, item.Quantity, item.Price,
+			`INSERT INTO order_items (order_id, position, product_id, name, quantity, price)
+			 VALUES ($1, $2, NULLIF($3::bigint, 0), $4, $5, $6)`,
+			value.ID, i+1, item.ProductID, item.Name, item.Quantity, item.Price,
 		)
 	}
 	for _, change := range value.History {
@@ -190,7 +190,7 @@ func (r *OrderRepository) Update(ctx context.Context, value order.Order) (order.
 
 func (r *OrderRepository) items(ctx context.Context, orderIDs []int64) (map[int64][]order.Item, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT order_id, name, quantity, price
+		`SELECT order_id, COALESCE(product_id, 0), name, quantity, price
 		 FROM order_items
 		 WHERE order_id = ANY($1)
 		 ORDER BY order_id, position`,
@@ -205,7 +205,7 @@ func (r *OrderRepository) items(ctx context.Context, orderIDs []int64) (map[int6
 	for rows.Next() {
 		var orderID int64
 		var item order.Item
-		if err := rows.Scan(&orderID, &item.Name, &item.Quantity, &item.Price); err != nil {
+		if err := rows.Scan(&orderID, &item.ProductID, &item.Name, &item.Quantity, &item.Price); err != nil {
 			return nil, fmt.Errorf("scan order item: %w", err)
 		}
 		items[orderID] = append(items[orderID], item)

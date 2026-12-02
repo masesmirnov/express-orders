@@ -1,0 +1,91 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/masesmirnov/express-orders/internal/auth"
+	"github.com/masesmirnov/express-orders/internal/config"
+	"github.com/masesmirnov/express-orders/internal/grpcclient"
+	"github.com/masesmirnov/express-orders/internal/handler"
+	"github.com/masesmirnov/express-orders/internal/httpserver"
+)
+
+func main() {
+	healthcheck := flag.Bool("healthcheck", false, "check that the running gateway is ready and exit")
+	flag.Parse()
+
+	action := run
+	if *healthcheck {
+		action = checkReady
+	}
+	if err := action(); err != nil {
+		fmt.Fprintln(os.Stderr, "gateway:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	cfg, err := config.LoadGateway()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	tokens, err := auth.NewTokenManager(cfg.JWTSecret, time.Hour)
+	if err != nil {
+		return fmt.Errorf("configure tokens: %w", err)
+	}
+	ordersURL, err := url.Parse(cfg.OrdersURL)
+	if err != nil {
+		return fmt.Errorf("parse ORDERS_URL: %w", err)
+	}
+
+	catalogConn, err := grpcclient.Dial(cfg.CatalogAddr)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = catalogConn.Close() }()
+
+	cartConn, err := grpcclient.Dial(cfg.CartAddr)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = cartConn.Close() }()
+
+	router := handler.NewGatewayRouter(handler.GatewayDependencies{
+		Catalog: grpcclient.NewCatalog(catalogConn),
+		Cart:    grpcclient.NewCart(cartConn),
+		Tokens:  tokens,
+		Orders:  handler.NewOrdersProxy(ordersURL),
+		Backends: handler.Pingers{
+			grpcclient.NewHealth(catalogConn),
+			grpcclient.NewHealth(cartConn),
+			httpserver.ReadyEndpoint(ordersURL.JoinPath("ready").String()),
+		},
+		Logger:         logger,
+		RequestTimeout: cfg.RequestTimeout,
+	})
+	return httpserver.Run(ctx, router, httpserver.Config{
+		Address:         cfg.HTTPAddr,
+		RequestTimeout:  cfg.RequestTimeout,
+		ShutdownTimeout: cfg.ShutdownTimeout,
+	}, logger)
+}
+
+func checkReady() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	return httpserver.LocalReady(os.Getenv("HTTP_ADDR")).Ping(ctx)
+}

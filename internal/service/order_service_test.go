@@ -158,7 +158,7 @@ func TestOrderService_Create(t *testing.T) {
 			t.Parallel()
 
 			repository := &fakeRepository{createErr: tt.createErr}
-			svc := service.NewOrderService(repository)
+			svc := service.NewOrderService(repository, nil)
 
 			got, err := svc.Create(context.Background(), customer, order.CreateOrderInput{Items: tt.items})
 
@@ -184,7 +184,7 @@ func TestOrderService_Create(t *testing.T) {
 func TestOrderService_GetByID(t *testing.T) {
 	t.Parallel()
 
-	svc := service.NewOrderService(&fakeRepository{})
+	svc := service.NewOrderService(&fakeRepository{}, nil)
 	created := newOrderIn(t, svc)
 
 	tests := []struct {
@@ -218,7 +218,7 @@ func TestOrderService_List(t *testing.T) {
 	t.Run("orders in creation order", func(t *testing.T) {
 		t.Parallel()
 
-		svc := service.NewOrderService(&fakeRepository{})
+		svc := service.NewOrderService(&fakeRepository{}, nil)
 		first := newOrderIn(t, svc)
 		second := newOrderIn(t, svc, order.StatusProcessing)
 
@@ -232,7 +232,7 @@ func TestOrderService_List(t *testing.T) {
 		t.Parallel()
 
 		repository := &fakeRepository{}
-		svc := service.NewOrderService(repository)
+		svc := service.NewOrderService(repository, nil)
 
 		_, err := svc.List(context.Background(), operator, order.ListFilter{Status: order.StatusNew, Offset: 10})
 
@@ -254,7 +254,7 @@ func TestOrderService_List(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := service.NewOrderService(&fakeRepository{})
+			svc := service.NewOrderService(&fakeRepository{}, nil)
 
 			_, err := svc.List(context.Background(), operator, tt.filter)
 
@@ -265,7 +265,7 @@ func TestOrderService_List(t *testing.T) {
 	t.Run("storage failure", func(t *testing.T) {
 		t.Parallel()
 
-		svc := service.NewOrderService(&fakeRepository{listErr: errStorage})
+		svc := service.NewOrderService(&fakeRepository{listErr: errStorage}, nil)
 
 		_, err := svc.List(context.Background(), operator, order.ListFilter{})
 
@@ -320,7 +320,7 @@ func TestOrderService_UpdateStatus(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := service.NewOrderService(&fakeRepository{})
+			svc := service.NewOrderService(&fakeRepository{}, nil)
 			before := newOrderIn(t, svc, tt.path...)
 
 			got, err := svc.UpdateStatus(context.Background(), operator, before.ID, tt.next)
@@ -344,7 +344,7 @@ func TestOrderService_UpdateStatus(t *testing.T) {
 	t.Run("missing order", func(t *testing.T) {
 		t.Parallel()
 
-		svc := service.NewOrderService(&fakeRepository{})
+		svc := service.NewOrderService(&fakeRepository{}, nil)
 
 		_, err := svc.UpdateStatus(context.Background(), operator, 1, order.StatusProcessing)
 
@@ -355,7 +355,7 @@ func TestOrderService_UpdateStatus(t *testing.T) {
 		t.Parallel()
 
 		repository := &fakeRepository{}
-		svc := service.NewOrderService(repository)
+		svc := service.NewOrderService(repository, nil)
 		created := newOrderIn(t, svc)
 		repository.updateErr = errStorage
 
@@ -382,7 +382,7 @@ func TestOrderService_UpdateStatus_RetriesAfterConflict(t *testing.T) {
 			t.Parallel()
 
 			repository := &fakeRepository{}
-			svc := service.NewOrderService(repository)
+			svc := service.NewOrderService(repository, nil)
 			created := newOrderIn(t, svc)
 			repository.conflicts = tt.conflicts
 
@@ -401,7 +401,7 @@ func TestOrderService_UpdateStatus_RetriesAfterConflict(t *testing.T) {
 func TestOrderService_UpdateStatus_Concurrent(t *testing.T) {
 	t.Parallel()
 
-	svc := service.NewOrderService(&fakeRepository{})
+	svc := service.NewOrderService(&fakeRepository{}, nil)
 	created := newOrderIn(t, svc, order.StatusProcessing)
 
 	const clients = 20
@@ -445,7 +445,7 @@ func TestOrderService_History(t *testing.T) {
 	t.Run("records every status in chronological order", func(t *testing.T) {
 		t.Parallel()
 
-		svc := service.NewOrderService(&fakeRepository{})
+		svc := service.NewOrderService(&fakeRepository{}, nil)
 		created := newOrderIn(t, svc, order.StatusProcessing, order.StatusCompleted)
 
 		history, err := svc.History(context.Background(), operator, created.ID)
@@ -463,7 +463,7 @@ func TestOrderService_History(t *testing.T) {
 	t.Run("missing order", func(t *testing.T) {
 		t.Parallel()
 
-		svc := service.NewOrderService(&fakeRepository{})
+		svc := service.NewOrderService(&fakeRepository{}, nil)
 
 		_, err := svc.History(context.Background(), operator, 1)
 
@@ -476,7 +476,7 @@ func TestOrderService_AccessRules(t *testing.T) {
 
 	stranger := order.Actor{UserID: 2}
 	repository := &fakeRepository{}
-	svc := service.NewOrderService(repository)
+	svc := service.NewOrderService(repository, nil)
 	created := newOrderIn(t, svc)
 
 	t.Run("owner sees the order and its history", func(t *testing.T) {

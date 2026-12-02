@@ -66,7 +66,7 @@ func (s storage) Ping(context.Context) error {
 
 func newRouter() http.Handler {
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	return routerWith(service.NewOrderService(memory.NewOrderRepository()), storage{}, logger, time.Second)
+	return routerWith(service.NewOrderService(memory.NewOrderRepository(), nil), storage{}, logger, time.Second)
 }
 
 func do(t *testing.T, router http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -220,7 +220,7 @@ func TestReady(t *testing.T) {
 	t.Parallel()
 
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	svc := service.NewOrderService(memory.NewOrderRepository())
+	svc := service.NewOrderService(memory.NewOrderRepository(), nil)
 
 	ready := do(t, routerWith(svc, storage{}, logger, time.Second), http.MethodGet, "/ready", "")
 	require.Equal(t, http.StatusOK, ready.Code)
@@ -439,7 +439,7 @@ func TestRequestLog(t *testing.T) {
 
 	var logs bytes.Buffer
 	router := routerWith(
-		service.NewOrderService(memory.NewOrderRepository()),
+		service.NewOrderService(memory.NewOrderRepository(), nil),
 		storage{},
 		slog.New(slog.NewJSONHandler(&logs, nil)),
 		time.Second,

@@ -7,7 +7,9 @@ import (
 	"net/http"
 
 	"github.com/masesmirnov/express-orders/internal/auth"
+	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/order"
+	"github.com/masesmirnov/express-orders/internal/requestid"
 )
 
 const (
@@ -20,6 +22,12 @@ const (
 	codeInvalidCredentials      = "INVALID_CREDENTIALS"
 	codeForbidden               = "FORBIDDEN"
 	codeLoginTaken              = "LOGIN_TAKEN"
+	codeEmptyCart               = "EMPTY_CART"
+	codeOutOfStock              = "OUT_OF_STOCK"
+	codeProductUnavailable      = "PRODUCT_UNAVAILABLE"
+	codeProductNotFound         = "PRODUCT_NOT_FOUND"
+	codeCheckoutUnavailable     = "CHECKOUT_UNAVAILABLE"
+	codeServiceUnavailable      = "SERVICE_UNAVAILABLE"
 	codeOrderNotFound           = "ORDER_NOT_FOUND"
 	codeInvalidStatusTransition = "INVALID_STATUS_TRANSITION"
 	codeConcurrentUpdate        = "CONCURRENT_UPDATE"
@@ -31,7 +39,7 @@ const (
 
 var (
 	errInvalidJSON  = errors.New("request body must be valid JSON")
-	errInvalidID    = errors.New("order id must be a positive integer")
+	errInvalidID    = errors.New("identifier in the path must be a positive integer")
 	errMissingToken = errors.New("authorization token is required")
 )
 
@@ -62,6 +70,22 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		writeJSON(w, http.StatusConflict, ErrorResponse{Error: auth.ErrLoginTaken.Error(), Code: codeLoginTaken})
 	case errors.Is(err, order.ErrForbidden):
 		writeJSON(w, http.StatusForbidden, ErrorResponse{Error: err.Error(), Code: codeForbidden})
+	case errors.Is(err, errProductNotFound):
+		writeJSON(w, http.StatusNotFound, ErrorResponse{Error: err.Error(), Code: codeProductNotFound})
+	case errors.Is(err, grpcclient.ErrInvalidArgument):
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
+	case errors.Is(err, grpcclient.ErrUnavailable):
+		h.logger.WarnContext(r.Context(), "backend service is unavailable", h.errorAttrs(r, err)...)
+		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: grpcclient.ErrUnavailable.Error(), Code: codeServiceUnavailable})
+	case errors.Is(err, order.ErrEmptyCart):
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: order.ErrEmptyCart.Error(), Code: codeEmptyCart})
+	case errors.Is(err, order.ErrOutOfStock):
+		writeJSON(w, http.StatusConflict, ErrorResponse{Error: order.ErrOutOfStock.Error(), Code: codeOutOfStock})
+	case errors.Is(err, order.ErrProductUnavailable):
+		writeJSON(w, http.StatusConflict, ErrorResponse{Error: order.ErrProductUnavailable.Error(), Code: codeProductUnavailable})
+	case errors.Is(err, order.ErrCheckoutUnavailable):
+		h.logger.WarnContext(r.Context(), "checkout dependency is unavailable", h.errorAttrs(r, err)...)
+		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: order.ErrCheckoutUnavailable.Error(), Code: codeCheckoutUnavailable})
 	case errors.Is(err, order.ErrInvalidOrder):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
 	case errors.Is(err, order.ErrInvalidStatus):
@@ -87,6 +111,6 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 func (h *Handler) errorAttrs(r *http.Request, err error) []any {
 	return []any{
 		slog.String("error", err.Error()),
-		slog.String("request_id", requestIDFrom(r.Context())),
+		slog.String("request_id", requestid.FromContext(r.Context())),
 	}
 }
