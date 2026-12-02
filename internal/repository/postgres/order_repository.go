@@ -6,10 +6,13 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/masesmirnov/express-orders/internal/order"
 )
+
+const idempotencyKeyIndex = "orders_customer_id_idempotency_key_idx"
 
 type OrderRepository struct {
 	pool *pgxpool.Pool
@@ -27,11 +30,16 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	err = tx.QueryRow(ctx,
-		`INSERT INTO orders (customer_id, status, total_price, version, created_at)
-		 VALUES ($1, $2, $3, $4, $5)
+		`INSERT INTO orders (customer_id, status, total_price, version, created_at, idempotency_key)
+		 VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''))
 		 RETURNING id`,
-		value.CustomerID, value.Status, value.TotalPrice, value.Version, value.CreatedAt,
+		value.CustomerID, value.Status, value.TotalPrice, value.Version, value.CreatedAt, value.IdempotencyKey,
 	).Scan(&value.ID)
+
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == idempotencyKeyIndex {
+		return order.Order{}, order.ErrDuplicateRequest
+	}
 	if err != nil {
 		return order.Order{}, fmt.Errorf("insert order: %w", err)
 	}
@@ -104,6 +112,29 @@ func (r *OrderRepository) GetByID(ctx context.Context, id int64) (order.Order, e
 	if err != nil {
 		return order.Order{}, fmt.Errorf("select status history: %w", err)
 	}
+	return found, nil
+}
+
+func (r *OrderRepository) GetByIdempotencyKey(ctx context.Context, customerID int64, key string) (order.Order, error) {
+	var id int64
+	err := r.pool.QueryRow(ctx,
+		`SELECT id
+		 FROM orders
+		 WHERE customer_id = $1 AND idempotency_key = $2`,
+		customerID, key,
+	).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return order.Order{}, order.ErrOrderNotFound
+	}
+	if err != nil {
+		return order.Order{}, fmt.Errorf("select order by idempotency key: %w", err)
+	}
+
+	found, err := r.GetByID(ctx, id)
+	if err != nil {
+		return order.Order{}, err
+	}
+	found.IdempotencyKey = key
 	return found, nil
 }
 

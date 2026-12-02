@@ -14,4 +14,6 @@ var (
 	ErrOutOfStock              = errors.New("not enough stock")
 	ErrProductUnavailable      = errors.New("product is no longer available")
 	ErrCheckoutUnavailable     = errors.New("checkout is temporarily unavailable")
+	ErrDuplicateRequest        = errors.New("request with this idempotency key was already processed")
+	ErrInvalidIdempotencyKey   = errors.New("invalid idempotency key")
 )

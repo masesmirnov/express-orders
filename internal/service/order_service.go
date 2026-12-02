@@ -42,12 +42,22 @@ func NewOrderService(repository order.Repository, checkout *Checkout) *OrderServ
 }
 
 func (s *OrderService) Create(ctx context.Context, actor order.Actor, input order.CreateOrderInput) (order.Order, error) {
-	return s.create(ctx, actor, input.Items)
+	found, replayed, err := s.findByKey(ctx, actor, input.IdempotencyKey)
+	if err != nil || replayed {
+		return found, err
+	}
+
+	saved, _, err := s.create(ctx, actor, input.Items, input.IdempotencyKey)
+	return saved, err
 }
 
-func (s *OrderService) Checkout(ctx context.Context, actor order.Actor) (order.Order, error) {
+func (s *OrderService) Checkout(ctx context.Context, actor order.Actor, idempotencyKey string) (order.Order, error) {
 	if s.checkout == nil {
 		return order.Order{}, order.ErrCheckoutUnavailable
+	}
+	found, replayed, err := s.findByKey(ctx, actor, idempotencyKey)
+	if err != nil || replayed {
+		return found, err
 	}
 
 	wanted, err := s.checkout.Cart.Items(ctx, actor.UserID)
@@ -63,10 +73,14 @@ func (s *OrderService) Checkout(ctx context.Context, actor order.Actor) (order.O
 		return order.Order{}, fmt.Errorf("reserve stock: %w", err)
 	}
 
-	saved, err := s.create(ctx, actor, reserved)
+	saved, created, err := s.create(ctx, actor, reserved, idempotencyKey)
 	if err != nil {
 		s.release(ctx, wanted, "order was not created")
 		return order.Order{}, err
+	}
+	if !created {
+		s.release(ctx, wanted, "the same request was already processed")
+		return saved, nil
 	}
 
 	if err := s.checkout.Cart.Clear(ctx, actor.UserID); err != nil {
@@ -151,17 +165,46 @@ func (s *OrderService) History(ctx context.Context, actor order.Actor, id int64)
 	return found.History, nil
 }
 
-func (s *OrderService) create(ctx context.Context, actor order.Actor, items []order.Item) (order.Order, error) {
-	created, err := order.New(actor.UserID, items, now())
-	if err != nil {
-		return order.Order{}, err
+// findByKey returns the order already created for this idempotency key.
+func (s *OrderService) findByKey(ctx context.Context, actor order.Actor, key string) (order.Order, bool, error) {
+	if key == "" {
+		return order.Order{}, false, nil
+	}
+	if len(key) > order.MaxIdempotencyKeyLength {
+		return order.Order{}, false, fmt.Errorf("%w: at most %d characters", order.ErrInvalidIdempotencyKey, order.MaxIdempotencyKeyLength)
 	}
 
-	saved, err := s.repository.Create(ctx, created)
-	if err != nil {
-		return order.Order{}, fmt.Errorf("create order: %w", err)
+	found, err := s.repository.GetByIdempotencyKey(ctx, actor.UserID, key)
+	if errors.Is(err, order.ErrOrderNotFound) {
+		return order.Order{}, false, nil
 	}
-	return saved, nil
+	if err != nil {
+		return order.Order{}, false, fmt.Errorf("find order by idempotency key: %w", err)
+	}
+	return found, true, nil
+}
+
+// create saves a new order. When a concurrent request with the same
+// idempotency key wins, it returns that order and created is false.
+func (s *OrderService) create(ctx context.Context, actor order.Actor, items []order.Item, key string) (saved order.Order, created bool, err error) {
+	fresh, err := order.New(actor.UserID, items, now())
+	if err != nil {
+		return order.Order{}, false, err
+	}
+	fresh.IdempotencyKey = key
+
+	saved, err = s.repository.Create(ctx, fresh)
+	if errors.Is(err, order.ErrDuplicateRequest) {
+		saved, err = s.repository.GetByIdempotencyKey(ctx, actor.UserID, key)
+		if err != nil {
+			return order.Order{}, false, fmt.Errorf("find order by idempotency key: %w", err)
+		}
+		return saved, false, nil
+	}
+	if err != nil {
+		return order.Order{}, false, fmt.Errorf("create order: %w", err)
+	}
+	return saved, true, nil
 }
 
 // release returns stock to the catalog. The request context may already be

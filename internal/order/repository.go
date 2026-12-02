@@ -5,7 +5,8 @@ import "context"
 // Repository describes the storage operations required by the business layer.
 //
 // Create stores a new order with its items and the first history record and
-// returns it with the assigned ID.
+// returns it with the assigned ID. When the customer already has an order
+// with the same non-empty idempotency key it returns ErrDuplicateRequest.
 //
 // List returns orders in creation order without their status history.
 //
@@ -15,6 +16,7 @@ import "context"
 type Repository interface {
 	Create(ctx context.Context, value Order) (Order, error)
 	GetByID(ctx context.Context, id int64) (Order, error)
+	GetByIdempotencyKey(ctx context.Context, customerID int64, key string) (Order, error)
 	List(ctx context.Context, filter ListFilter) ([]Order, error)
 	Update(ctx context.Context, value Order) (Order, error)
 }

@@ -73,6 +73,8 @@ type Order struct {
 	CreatedAt  time.Time      `json:"created_at" example:"2026-12-03T10:15:00Z"`
 	History    []StatusChange `json:"-"`
 	Version    int            `json:"-"`
+
+	IdempotencyKey string `json:"-"`
 }
 
 func New(customerID int64, items []Item, now time.Time) (Order, error) {
@@ -126,8 +128,11 @@ func (o *Order) ChangeStatus(next Status, at time.Time) error {
 	return nil
 }
 
+const MaxIdempotencyKeyLength = 128
+
 type CreateOrderInput struct {
-	Items []Item `json:"items"`
+	Items          []Item `json:"items"`
+	IdempotencyKey string `json:"-"`
 }
 
 type UpdateStatusInput struct {

@@ -35,6 +35,7 @@ func (c *fakeCart) Clear(context.Context, int64) error {
 
 type fakeStock struct {
 	reserveErr error
+	reserves   int
 	reserved   []order.StockItem
 	released   []order.StockItem
 }
@@ -43,6 +44,7 @@ func (s *fakeStock) Reserve(_ context.Context, items []order.StockItem) ([]order
 	if s.reserveErr != nil {
 		return nil, s.reserveErr
 	}
+	s.reserves++
 	s.reserved = items
 
 	priced := make([]order.Item, 0, len(items))
@@ -76,7 +78,7 @@ func TestOrderService_Checkout(t *testing.T) {
 		cart, stock := &fakeCart{items: inCart}, &fakeStock{}
 		svc := newCheckout(&fakeRepository{}, cart, stock)
 
-		created, err := svc.Checkout(context.Background(), customer)
+		created, err := svc.Checkout(context.Background(), customer, "")
 
 		require.NoError(t, err)
 		assert.Equal(t, customer.UserID, created.CustomerID)
@@ -116,7 +118,7 @@ func TestOrderService_Checkout(t *testing.T) {
 
 			svc := newCheckout(tt.repository, tt.cart, tt.stock)
 
-			_, err := svc.Checkout(context.Background(), customer)
+			_, err := svc.Checkout(context.Background(), customer, "")
 
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.wantReleased, tt.stock.released)
@@ -131,7 +133,7 @@ func TestOrderService_Checkout(t *testing.T) {
 		stock := &fakeStock{}
 		svc := newCheckout(&fakeRepository{}, &fakeCart{items: inCart, clearErr: errors.New("cart is down")}, stock)
 
-		created, err := svc.Checkout(context.Background(), customer)
+		created, err := svc.Checkout(context.Background(), customer, "")
 
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), created.ID)
@@ -143,7 +145,7 @@ func TestOrderService_Checkout(t *testing.T) {
 
 		svc := service.NewOrderService(&fakeRepository{}, nil)
 
-		_, err := svc.Checkout(context.Background(), customer)
+		_, err := svc.Checkout(context.Background(), customer, "")
 
 		require.ErrorIs(t, err, order.ErrCheckoutUnavailable)
 	})
@@ -169,7 +171,7 @@ func TestOrderService_CancelReturnsStock(t *testing.T) {
 
 			stock := &fakeStock{}
 			svc := newCheckout(&fakeRepository{}, &fakeCart{items: inCart}, stock)
-			created, err := svc.Checkout(context.Background(), customer)
+			created, err := svc.Checkout(context.Background(), customer, "")
 			require.NoError(t, err)
 
 			_, err = svc.UpdateStatus(context.Background(), operator, created.ID, tt.next)

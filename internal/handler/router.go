@@ -18,7 +18,7 @@ const readinessTimeout = 2 * time.Second
 
 type OrderService interface {
 	Create(ctx context.Context, actor order.Actor, input order.CreateOrderInput) (order.Order, error)
-	Checkout(ctx context.Context, actor order.Actor) (order.Order, error)
+	Checkout(ctx context.Context, actor order.Actor, idempotencyKey string) (order.Order, error)
 	GetByID(ctx context.Context, actor order.Actor, id int64) (order.Order, error)
 	List(ctx context.Context, actor order.Actor, filter order.ListFilter) ([]order.Order, error)
 	UpdateStatus(ctx context.Context, actor order.Actor, id int64, status order.Status) (order.Order, error)

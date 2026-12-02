@@ -11,7 +11,10 @@ import (
 	"github.com/masesmirnov/express-orders/internal/order"
 )
 
-const maxBodyBytes = 1 << 20
+const (
+	maxBodyBytes         = 1 << 20
+	idempotencyKeyHeader = "Idempotency-Key"
+)
 
 // createOrder godoc
 //
@@ -21,6 +24,7 @@ const maxBodyBytes = 1 << 20
 //	@Accept			json
 //	@Produce		json
 //	@Param			request	body		order.CreateOrderInput	true	"Позиции заказа"
+//	@Param	Idempotency-Key	header	string	false	"Ключ запроса: повтор с тем же ключом вернёт уже созданный заказ"
 //	@Success		201		{object}	order.Order
 //	@Failure		400		{object}	ErrorResponse	"Некорректный JSON или невалидные данные"
 //	@Failure		500		{object}	ErrorResponse
@@ -34,6 +38,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	input.IdempotencyKey = r.Header.Get(idempotencyKeyHeader)
 	created, err := h.orders.Create(r.Context(), actorFrom(r.Context()), input)
 	if err != nil {
 		h.writeError(w, r, err)
@@ -49,6 +54,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 //	@Tags			orders
 //	@Produce		json
 //	@Security		BearerAuth
+//	@Param	Idempotency-Key	header	string	false	"Ключ запроса: повтор с тем же ключом вернёт уже созданный заказ"
 //	@Success		201	{object}	order.Order
 //	@Failure		400	{object}	ErrorResponse	"Корзина пуста"
 //	@Failure		401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
@@ -56,7 +62,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 //	@Failure		503	{object}	ErrorResponse	"Каталог или корзина недоступны"
 //	@Router			/api/v1/orders/checkout [post]
 func (h *Handler) checkoutOrder(w http.ResponseWriter, r *http.Request) {
-	created, err := h.orders.Checkout(r.Context(), actorFrom(r.Context()))
+	created, err := h.orders.Checkout(r.Context(), actorFrom(r.Context()), r.Header.Get(idempotencyKeyHeader))
 	if err != nil {
 		h.writeError(w, r, err)
 		return

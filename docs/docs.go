@@ -452,6 +452,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/order.CreateOrderInput"
                         }
+                    },
+                    {
+                        "type": "string",
+                        "description": "Ключ запроса: повтор с тем же ключом вернёт уже созданный заказ",
+                        "name": "Idempotency-Key",
+                        "in": "header"
                     }
                 ],
                 "responses": {
@@ -497,6 +503,14 @@ const docTemplate = `{
                     "orders"
                 ],
                 "summary": "Оформить заказ из корзины",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Ключ запроса: повтор с тем же ключом вернёт уже созданный заказ",
+                        "name": "Idempotency-Key",
+                        "in": "header"
+                    }
+                ],
                 "responses": {
                     "201": {
                         "description": "Created",

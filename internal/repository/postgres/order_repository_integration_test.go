@@ -383,3 +383,47 @@ func TestMigrations_DownAndUpAgain(t *testing.T) {
 	require.NoError(t, migrations.Up(ctx, migrations.Orders, databaseURL))
 	assert.True(t, exists())
 }
+
+func TestCreate_IdempotencyKey(t *testing.T) {
+	repository := newRepository(t)
+	ctx := context.Background()
+
+	first := newOrder(t)
+	first.IdempotencyKey = "retry-1"
+	created, err := repository.Create(ctx, first)
+	require.NoError(t, err)
+
+	_, err = repository.Create(ctx, first)
+	require.ErrorIs(t, err, order.ErrDuplicateRequest)
+	assert.Equal(t, 1, count(t, "orders"))
+	assert.Equal(t, 2, count(t, "order_items"))
+
+	found, err := repository.GetByIdempotencyKey(ctx, created.CustomerID, "retry-1")
+	require.NoError(t, err)
+	assert.Equal(t, created, found)
+
+	_, err = repository.GetByIdempotencyKey(ctx, created.CustomerID, "unknown")
+	require.ErrorIs(t, err, order.ErrOrderNotFound)
+
+	svc := service.NewOrderService(repository, nil)
+	const retries = 20
+	ids := make(chan int64, retries)
+	var wg sync.WaitGroup
+	for range retries {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			saved, err := svc.Create(ctx, customer, order.CreateOrderInput{Items: first.Items, IdempotencyKey: "double-click"})
+			assert.NoError(t, err)
+			ids <- saved.ID
+		}()
+	}
+	wg.Wait()
+	close(ids)
+
+	winner := <-ids
+	for id := range ids {
+		assert.Equal(t, winner, id)
+	}
+	assert.Equal(t, 2, count(t, "orders"))
+}

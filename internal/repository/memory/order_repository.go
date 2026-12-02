@@ -25,10 +25,25 @@ func (r *OrderRepository) Create(_ context.Context, value order.Order) (order.Or
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
+	if value.IdempotencyKey != "" && r.indexOfKey(value.CustomerID, value.IdempotencyKey) >= 0 {
+		return order.Order{}, order.ErrDuplicateRequest
+	}
+
 	value.ID = r.nextID
 	r.nextID++
 	r.items = append(r.items, clone(value))
 	return value, nil
+}
+
+func (r *OrderRepository) GetByIdempotencyKey(_ context.Context, customerID int64, key string) (order.Order, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	index := r.indexOfKey(customerID, key)
+	if index < 0 {
+		return order.Order{}, order.ErrOrderNotFound
+	}
+	return clone(r.items[index]), nil
 }
 
 func (r *OrderRepository) GetByID(_ context.Context, id int64) (order.Order, error) {
@@ -90,6 +105,12 @@ func (r *OrderRepository) Update(_ context.Context, value order.Order) (order.Or
 func (r *OrderRepository) indexOf(id int64) int {
 	return slices.IndexFunc(r.items, func(item order.Order) bool {
 		return item.ID == id
+	})
+}
+
+func (r *OrderRepository) indexOfKey(customerID int64, key string) int {
+	return slices.IndexFunc(r.items, func(item order.Order) bool {
+		return item.CustomerID == customerID && item.IdempotencyKey == key
 	})
 }
 

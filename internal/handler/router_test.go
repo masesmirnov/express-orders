@@ -606,3 +606,28 @@ func TestRegisterAndLogin(t *testing.T) {
 	created := doAs(t, router, "Bearer "+token.AccessToken, http.MethodPost, "/api/v1/orders", validOrder)
 	require.Equal(t, http.StatusCreated, created.Code)
 }
+
+func TestCreateOrder_IdempotencyKey(t *testing.T) {
+	t.Parallel()
+
+	router := newRouter()
+	send := func(key string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/orders", strings.NewReader(validOrder))
+		request.Header.Set("Authorization", bearer(t, 1, auth.RoleCustomer))
+		request.Header.Set("Idempotency-Key", key)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		return response
+	}
+
+	first := decode[order.Order](t, send("retry-1"))
+	repeat := decode[order.Order](t, send("retry-1"))
+	other := decode[order.Order](t, send("retry-2"))
+
+	assert.Equal(t, first.ID, repeat.ID)
+	assert.NotEqual(t, first.ID, other.ID)
+
+	tooLong := send(strings.Repeat("k", 129))
+	require.Equal(t, http.StatusBadRequest, tooLong.Code)
+	assert.Equal(t, "VALIDATION_ERROR", decode[handler.ErrorResponse](t, tooLong).Code)
+}

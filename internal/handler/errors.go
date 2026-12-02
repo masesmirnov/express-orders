@@ -86,6 +86,8 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, order.ErrCheckoutUnavailable):
 		h.logger.WarnContext(r.Context(), "checkout dependency is unavailable", h.errorAttrs(r, err)...)
 		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: order.ErrCheckoutUnavailable.Error(), Code: codeCheckoutUnavailable})
+	case errors.Is(err, order.ErrInvalidIdempotencyKey):
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
 	case errors.Is(err, order.ErrInvalidOrder):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
 	case errors.Is(err, order.ErrInvalidStatus):
