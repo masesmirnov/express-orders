@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package cart.v1;
+
+option go_package = "github.com/masesmirnov/express-orders/internal/gen/cart/v1;cartv1";
+
+// CartService keeps one cart per user.
+service CartService {
+  // GetCart returns the items of the user's cart ordered by product id.
+  rpc GetCart(GetCartRequest) returns (GetCartResponse);
+  // SetItem sets the quantity of a product in the cart. Zero removes the product.
+  rpc SetItem(SetItemRequest) returns (SetItemResponse);
+  // Clear removes all items from the cart.
+  rpc Clear(ClearRequest) returns (ClearResponse);
+}
+
+message CartItem {
+  int64 product_id = 1;
+  int32 quantity = 2;
+}
+
+message GetCartRequest {
+  int64 user_id = 1;
+}
+
+message GetCartResponse {
+  repeated CartItem items = 1;
+}
+
+message SetItemRequest {
+  int64 user_id = 1;
+  int64 product_id = 2;
+  int32 quantity = 3;
+}
+
+message SetItemResponse {
+  repeated CartItem items = 1;
+}
+
+message ClearRequest {
+  int64 user_id = 1;
+}
+
+message ClearResponse {}

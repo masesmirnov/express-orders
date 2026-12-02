@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package catalog.v1;
+
+option go_package = "github.com/masesmirnov/express-orders/internal/gen/catalog/v1;catalogv1";
+
+// CatalogService owns the products of a store, their prices and stock.
+service CatalogService {
+  // ListProducts returns a page of products ordered by id.
+  rpc ListProducts(ListProductsRequest) returns (ListProductsResponse);
+  // GetProducts returns the products with the given ids. Unknown ids are skipped.
+  rpc GetProducts(GetProductsRequest) returns (GetProductsResponse);
+  // ReserveStock takes the requested quantities out of stock, all or nothing.
+  // It fails with NOT_FOUND for an unknown product and with FAILED_PRECONDITION
+  // when there is not enough stock.
+  rpc ReserveStock(ReserveStockRequest) returns (ReserveStockResponse);
+  // ReleaseStock returns previously reserved quantities to stock.
+  rpc ReleaseStock(ReleaseStockRequest) returns (ReleaseStockResponse);
+}
+
+message Product {
+  int64 id = 1;
+  string name = 2;
+  // Price in minimal currency units, for example kopecks.
+  int64 price = 3;
+  int32 stock = 4;
+}
+
+message ListProductsRequest {
+  int32 limit = 1;
+  int32 offset = 2;
+}
+
+message ListProductsResponse {
+  repeated Product products = 1;
+}
+
+message GetProductsRequest {
+  repeated int64 ids = 1;
+}
+
+message GetProductsResponse {
+  repeated Product products = 1;
+}
+
+message StockItem {
+  int64 product_id = 1;
+  int32 quantity = 2;
+}
+
+message ReservedItem {
+  int64 product_id = 1;
+  string name = 2;
+  // Price at the moment of reservation, in minimal currency units.
+  int64 price = 3;
+  int32 quantity = 4;
+}
+
+message ReserveStockRequest {
+  repeated StockItem items = 1;
+}
+
+message ReserveStockResponse {
+  repeated ReservedItem items = 1;
+}
+
+message ReleaseStockRequest {
+  repeated StockItem items = 1;
+}
+
+message ReleaseStockResponse {}
