@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -11,11 +12,16 @@ import (
 const (
 	codeInvalidJSON             = "INVALID_JSON"
 	codeInvalidID               = "INVALID_ID"
+	codeInvalidQuery            = "INVALID_QUERY"
 	codeValidation              = "VALIDATION_ERROR"
 	codeInvalidStatus           = "INVALID_STATUS"
 	codeOrderNotFound           = "ORDER_NOT_FOUND"
 	codeInvalidStatusTransition = "INVALID_STATUS_TRANSITION"
+	codeConcurrentUpdate        = "CONCURRENT_UPDATE"
 	codeInternal                = "INTERNAL_ERROR"
+	codeNotReady                = "NOT_READY"
+	codeRequestCancelled        = "REQUEST_CANCELLED"
+	codeTimeout                 = "TIMEOUT"
 )
 
 var (
@@ -34,6 +40,8 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeInvalidJSON})
 	case errors.Is(err, errInvalidID):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeInvalidID})
+	case errors.Is(err, order.ErrInvalidFilter):
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeInvalidQuery})
 	case errors.Is(err, order.ErrInvalidOrder):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
 	case errors.Is(err, order.ErrInvalidStatus):
@@ -42,11 +50,23 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 		writeJSON(w, http.StatusNotFound, ErrorResponse{Error: order.ErrOrderNotFound.Error(), Code: codeOrderNotFound})
 	case errors.Is(err, order.ErrInvalidStatusTransition):
 		writeJSON(w, http.StatusConflict, ErrorResponse{Error: err.Error(), Code: codeInvalidStatusTransition})
+	case errors.Is(err, order.ErrConcurrentUpdate):
+		writeJSON(w, http.StatusConflict, ErrorResponse{Error: order.ErrConcurrentUpdate.Error(), Code: codeConcurrentUpdate})
+	case errors.Is(err, context.Canceled):
+		h.logger.InfoContext(r.Context(), "request cancelled by client", h.errorAttrs(r, err)...)
+		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: "request was cancelled", Code: codeRequestCancelled})
+	case errors.Is(err, context.DeadlineExceeded):
+		h.logger.WarnContext(r.Context(), "request deadline exceeded", h.errorAttrs(r, err)...)
+		writeJSON(w, http.StatusGatewayTimeout, ErrorResponse{Error: "request took too long", Code: codeTimeout})
 	default:
-		h.logger.ErrorContext(r.Context(), "request failed",
-			slog.String("error", err.Error()),
-			slog.String("request_id", requestIDFrom(r.Context())),
-		)
+		h.logger.ErrorContext(r.Context(), "request failed", h.errorAttrs(r, err)...)
 		writeJSON(w, http.StatusInternalServerError, ErrorResponse{Error: "internal server error", Code: codeInternal})
+	}
+}
+
+func (h *Handler) errorAttrs(r *http.Request, err error) []any {
+	return []any{
+		slog.String("error", err.Error()),
+		slog.String("request_id", requestIDFrom(r.Context())),
 	}
 }

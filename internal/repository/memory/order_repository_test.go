@@ -34,9 +34,53 @@ func TestOrderRepository_CreateAssignsSequentialIDs(t *testing.T) {
 	assert.Equal(t, int64(1), first.ID)
 	assert.Equal(t, int64(2), second.ID)
 
-	orders, err := repository.List(context.Background())
+	orders, err := repository.List(context.Background(), order.ListFilter{Limit: 10})
 	require.NoError(t, err)
+	first.History, second.History = nil, nil
 	assert.Equal(t, []order.Order{first, second}, orders)
+}
+
+func TestOrderRepository_ListFilter(t *testing.T) {
+	t.Parallel()
+
+	repository := memory.NewOrderRepository()
+	for i := 0; i < 5; i++ {
+		created, err := repository.Create(context.Background(), newOrder(t))
+		require.NoError(t, err)
+		if i%2 == 1 {
+			require.NoError(t, created.ChangeStatus(order.StatusProcessing, time.Now().UTC()))
+			_, err = repository.Update(context.Background(), created)
+			require.NoError(t, err)
+		}
+	}
+
+	tests := []struct {
+		name    string
+		filter  order.ListFilter
+		wantIDs []int64
+	}{
+		{name: "first page", filter: order.ListFilter{Limit: 2}, wantIDs: []int64{1, 2}},
+		{name: "second page", filter: order.ListFilter{Limit: 2, Offset: 2}, wantIDs: []int64{3, 4}},
+		{name: "last page is shorter", filter: order.ListFilter{Limit: 2, Offset: 4}, wantIDs: []int64{5}},
+		{name: "offset beyond the end", filter: order.ListFilter{Limit: 2, Offset: 10}, wantIDs: []int64{}},
+		{name: "by status", filter: order.ListFilter{Status: order.StatusProcessing, Limit: 10}, wantIDs: []int64{2, 4}},
+		{name: "by status with offset", filter: order.ListFilter{Status: order.StatusNew, Limit: 10, Offset: 1}, wantIDs: []int64{3, 5}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			orders, err := repository.List(context.Background(), tt.filter)
+
+			require.NoError(t, err)
+			ids := make([]int64, 0, len(orders))
+			for _, item := range orders {
+				ids = append(ids, item.ID)
+			}
+			assert.Equal(t, tt.wantIDs, ids)
+		})
+	}
 }
 
 func TestOrderRepository_GetByID(t *testing.T) {
@@ -84,7 +128,7 @@ func TestOrderRepository_ReturnsCopies(t *testing.T) {
 	got.Items[0].Name = "changed"
 	got.History[0].Status = order.StatusCancelled
 
-	listed, err := repository.List(context.Background())
+	listed, err := repository.List(context.Background(), order.ListFilter{Limit: 10})
 	require.NoError(t, err)
 	listed[0].Items[0].Price = 1
 
@@ -103,14 +147,17 @@ func TestOrderRepository_Update(t *testing.T) {
 	require.NoError(t, created.ChangeStatus(order.StatusProcessing, time.Now().UTC()))
 	updated, err := repository.Update(context.Background(), created)
 	require.NoError(t, err)
-	assert.Equal(t, created, updated)
+	assert.Equal(t, created.Version+1, updated.Version)
+
+	_, err = repository.Update(context.Background(), created)
+	require.ErrorIs(t, err, order.ErrConcurrentUpdate)
 
 	stored, err := repository.GetByID(context.Background(), created.ID)
 	require.NoError(t, err)
 	assert.Equal(t, order.StatusProcessing, stored.Status)
 	assert.Len(t, stored.History, 2)
 
-	missing := created
+	missing := updated
 	missing.ID = created.ID + 1
 	_, err = repository.Update(context.Background(), missing)
 	require.ErrorIs(t, err, order.ErrOrderNotFound)
@@ -134,7 +181,7 @@ func TestOrderRepository_ConcurrentCreate(t *testing.T) {
 	}
 	wg.Wait()
 
-	orders, err := repository.List(context.Background())
+	orders, err := repository.List(context.Background(), order.ListFilter{Limit: clients})
 	require.NoError(t, err)
 	require.Len(t, orders, clients)
 

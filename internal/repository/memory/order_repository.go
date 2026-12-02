@@ -42,13 +42,27 @@ func (r *OrderRepository) GetByID(_ context.Context, id int64) (order.Order, err
 	return clone(r.items[index]), nil
 }
 
-func (r *OrderRepository) List(_ context.Context) ([]order.Order, error) {
+func (r *OrderRepository) List(_ context.Context, filter order.ListFilter) ([]order.Order, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	orders := make([]order.Order, 0, len(r.items))
+	orders := make([]order.Order, 0)
+	skipped := 0
 	for _, item := range r.items {
-		orders = append(orders, clone(item))
+		if filter.Status != "" && item.Status != filter.Status {
+			continue
+		}
+		if skipped < filter.Offset {
+			skipped++
+			continue
+		}
+		if len(orders) == filter.Limit {
+			break
+		}
+
+		found := clone(item)
+		found.History = nil
+		orders = append(orders, found)
 	}
 	return orders, nil
 }
@@ -61,6 +75,11 @@ func (r *OrderRepository) Update(_ context.Context, value order.Order) (order.Or
 	if index < 0 {
 		return order.Order{}, order.ErrOrderNotFound
 	}
+	if r.items[index].Version != value.Version {
+		return order.Order{}, order.ErrConcurrentUpdate
+	}
+
+	value.Version++
 	r.items[index] = clone(value)
 	return value, nil
 }

@@ -65,6 +65,7 @@ type Order struct {
 	Status     Status         `json:"status" example:"new"`
 	CreatedAt  time.Time      `json:"created_at" example:"2026-12-03T10:15:00Z"`
 	History    []StatusChange `json:"-"`
+	Version    int            `json:"-"`
 }
 
 func New(items []Item, now time.Time) (Order, error) {
@@ -89,6 +90,7 @@ func New(items []Item, now time.Time) (Order, error) {
 		Status:     StatusNew,
 		CreatedAt:  now,
 		History:    []StatusChange{{Status: StatusNew, ChangedAt: now}},
+		Version:    1,
 	}, nil
 }
 
@@ -111,4 +113,15 @@ type CreateOrderInput struct {
 
 type UpdateStatusInput struct {
 	Status Status `json:"status" example:"processing"`
+}
+
+const (
+	DefaultListLimit = 50
+	MaxListLimit     = 200
+)
+
+type ListFilter struct {
+	Status Status
+	Limit  int
+	Offset int
 }

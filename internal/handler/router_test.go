@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,9 +24,17 @@ import (
 
 const validOrder = `{"items":[{"name":"Keyboard","quantity":2,"price":500000},{"name":"Mouse","quantity":1,"price":150000}]}`
 
+type storage struct {
+	err error
+}
+
+func (s storage) Ping(context.Context) error {
+	return s.err
+}
+
 func newRouter() http.Handler {
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	return handler.NewRouter(service.NewOrderService(memory.NewOrderRepository()), logger)
+	return handler.NewRouter(service.NewOrderService(memory.NewOrderRepository()), storage{}, logger, time.Second)
 }
 
 func do(t *testing.T, router http.Handler, method, path, body string) *httptest.ResponseRecorder {
@@ -126,12 +135,72 @@ func TestListOrders(t *testing.T) {
 	do(t, router, http.MethodPost, "/api/v1/orders", validOrder)
 	do(t, router, http.MethodPost, "/api/v1/orders", validOrder)
 
+	do(t, router, http.MethodPatch, "/api/v1/orders/2/status", `{"status":"processing"}`)
+
+	tests := []struct {
+		name       string
+		query      string
+		wantStatus int
+		wantCode   string
+		wantIDs    []int64
+	}{
+		{name: "all orders", query: "", wantStatus: http.StatusOK, wantIDs: []int64{1, 2}},
+		{name: "page size", query: "?limit=1", wantStatus: http.StatusOK, wantIDs: []int64{1}},
+		{name: "offset", query: "?limit=1&offset=1", wantStatus: http.StatusOK, wantIDs: []int64{2}},
+		{name: "by status", query: "?status=processing", wantStatus: http.StatusOK, wantIDs: []int64{2}},
+		{name: "zero limit", query: "?limit=0", wantStatus: http.StatusBadRequest, wantCode: "INVALID_QUERY"},
+		{name: "limit above maximum", query: "?limit=201", wantStatus: http.StatusBadRequest, wantCode: "INVALID_QUERY"},
+		{name: "limit is not a number", query: "?limit=ten", wantStatus: http.StatusBadRequest, wantCode: "INVALID_QUERY"},
+		{name: "negative offset", query: "?offset=-1", wantStatus: http.StatusBadRequest, wantCode: "INVALID_QUERY"},
+		{name: "unknown status", query: "?status=shipped", wantStatus: http.StatusBadRequest, wantCode: "INVALID_STATUS"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			response := do(t, router, http.MethodGet, "/api/v1/orders"+tt.query, "")
+
+			require.Equal(t, tt.wantStatus, response.Code)
+			if tt.wantCode != "" {
+				assert.Equal(t, tt.wantCode, decode[handler.ErrorResponse](t, response).Code)
+				return
+			}
+			ids := make([]int64, 0)
+			for _, item := range decode[[]order.Order](t, response) {
+				ids = append(ids, item.ID)
+			}
+			assert.Equal(t, tt.wantIDs, ids)
+		})
+	}
+}
+
+func TestReady(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	svc := service.NewOrderService(memory.NewOrderRepository())
+
+	ready := do(t, handler.NewRouter(svc, storage{}, logger, time.Second), http.MethodGet, "/ready", "")
+	require.Equal(t, http.StatusOK, ready.Code)
+	assert.JSONEq(t, `{"status":"ready"}`, ready.Body.String())
+
+	down := handler.NewRouter(svc, storage{err: errors.New("connection refused")}, logger, time.Second)
+	notReady := do(t, down, http.MethodGet, "/ready", "")
+	require.Equal(t, http.StatusServiceUnavailable, notReady.Code)
+	assert.JSONEq(t, `{"error":"storage is unavailable","code":"NOT_READY"}`, notReady.Body.String())
+}
+
+func TestRequestTimeout(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	router := handler.NewRouter(failingService{wait: true}, storage{}, logger, 10*time.Millisecond)
+
 	response := do(t, router, http.MethodGet, "/api/v1/orders", "")
-	require.Equal(t, http.StatusOK, response.Code)
-	orders := decode[[]order.Order](t, response)
-	require.Len(t, orders, 2)
-	assert.Equal(t, int64(1), orders[0].ID)
-	assert.Equal(t, int64(2), orders[1].ID)
+
+	require.Equal(t, http.StatusGatewayTimeout, response.Code)
+	assert.Equal(t, "TIMEOUT", decode[handler.ErrorResponse](t, response).Code)
 }
 
 func TestGetOrder(t *testing.T) {
@@ -282,11 +351,16 @@ type failingService struct {
 	handler.OrderService
 	err   error
 	panic bool
+	wait  bool
 }
 
-func (s failingService) List(context.Context) ([]order.Order, error) {
+func (s failingService) List(ctx context.Context, _ order.ListFilter) ([]order.Order, error) {
 	if s.panic {
 		panic("storage exploded")
+	}
+	if s.wait {
+		<-ctx.Done()
+		return nil, ctx.Err()
 	}
 	return nil, s.err
 }
@@ -307,7 +381,7 @@ func TestInternalErrorsAreNotExposed(t *testing.T) {
 			t.Parallel()
 
 			var logs bytes.Buffer
-			router := handler.NewRouter(tt.service, slog.New(slog.NewJSONHandler(&logs, nil)))
+			router := handler.NewRouter(tt.service, storage{}, slog.New(slog.NewJSONHandler(&logs, nil)), time.Second)
 
 			response := do(t, router, http.MethodGet, "/api/v1/orders", "")
 
@@ -325,7 +399,9 @@ func TestRequestLog(t *testing.T) {
 	var logs bytes.Buffer
 	router := handler.NewRouter(
 		service.NewOrderService(memory.NewOrderRepository()),
+		storage{},
 		slog.New(slog.NewJSONHandler(&logs, nil)),
+		time.Second,
 	)
 
 	request := httptest.NewRequest(http.MethodGet, "/api/v1/orders/42", nil)

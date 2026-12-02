@@ -6,5 +6,7 @@ var (
 	ErrOrderNotFound           = errors.New("order not found")
 	ErrInvalidOrder            = errors.New("invalid order")
 	ErrInvalidStatus           = errors.New("invalid status")
+	ErrInvalidFilter           = errors.New("invalid filter")
 	ErrInvalidStatusTransition = errors.New("status transition is not allowed")
+	ErrConcurrentUpdate        = errors.New("order was changed by another request")
 )

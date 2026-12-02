@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -41,14 +42,25 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 
 // listOrders godoc
 //
-//	@Summary	Получить список заказов
-//	@Tags		orders
-//	@Produce	json
-//	@Success	200	{array}		order.Order
-//	@Failure	500	{object}	ErrorResponse
-//	@Router		/api/v1/orders [get]
+//	@Summary		Получить список заказов
+//	@Description	Заказы идут в порядке создания. Без параметров отдаются первые 50.
+//	@Tags			orders
+//	@Produce		json
+//	@Param			status	query		string	false	"Только заказы в этом статусе"	Enums(new, processing, completed, cancelled)
+//	@Param			limit	query		int		false	"Размер страницы, от 1 до 200"	default(50)
+//	@Param			offset	query		int		false	"Сколько заказов пропустить"	default(0)
+//	@Success		200		{array}		order.Order
+//	@Failure		400		{object}	ErrorResponse	"Некорректные параметры списка"
+//	@Failure		500		{object}	ErrorResponse
+//	@Router			/api/v1/orders [get]
 func (h *Handler) listOrders(w http.ResponseWriter, r *http.Request) {
-	orders, err := h.service.List(r.Context())
+	filter, err := listFilter(r)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+
+	orders, err := h.service.List(r.Context(), filter)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
@@ -150,6 +162,31 @@ func orderID(r *http.Request) (int64, error) {
 		return 0, errInvalidID
 	}
 	return id, nil
+}
+
+func listFilter(r *http.Request) (order.ListFilter, error) {
+	query := r.URL.Query()
+	filter := order.ListFilter{Status: order.Status(query.Get("status"))}
+
+	var err error
+	if filter.Limit, err = positiveInt(query.Get("limit"), 1); err != nil {
+		return order.ListFilter{}, fmt.Errorf("%w: limit must be between 1 and %d", order.ErrInvalidFilter, order.MaxListLimit)
+	}
+	if filter.Offset, err = positiveInt(query.Get("offset"), 0); err != nil {
+		return order.ListFilter{}, fmt.Errorf("%w: offset must not be negative", order.ErrInvalidFilter)
+	}
+	return filter, nil
+}
+
+func positiveInt(raw string, minimum int) (int, error) {
+	if raw == "" {
+		return 0, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil || value < minimum {
+		return 0, order.ErrInvalidFilter
+	}
+	return value, nil
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) error {

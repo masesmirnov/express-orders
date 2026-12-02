@@ -9,7 +9,7 @@ definitions:
         example: 'status transition is not allowed: from completed to processing'
         type: string
     type: object
-  handler.healthResponse:
+  handler.statusResponse:
     properties:
       status:
         example: ok
@@ -92,6 +92,28 @@ info:
 paths:
   /api/v1/orders:
     get:
+      description: Заказы идут в порядке создания. Без параметров отдаются первые
+        50.
+      parameters:
+      - description: Только заказы в этом статусе
+        enum:
+        - new
+        - processing
+        - completed
+        - cancelled
+        in: query
+        name: status
+        type: string
+      - default: 50
+        description: Размер страницы, от 1 до 200
+        in: query
+        name: limit
+        type: integer
+      - default: 0
+        description: Сколько заказов пропустить
+        in: query
+        name: offset
+        type: integer
       produces:
       - application/json
       responses:
@@ -101,6 +123,10 @@ paths:
             items:
               $ref: '#/definitions/order.Order'
             type: array
+        "400":
+          description: Некорректные параметры списка
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -246,14 +272,32 @@ paths:
       - orders
   /health:
     get:
+      description: Отвечает, пока процесс жив. Зависимости не проверяет.
       produces:
       - application/json
       responses:
         "200":
           description: OK
           schema:
-            $ref: '#/definitions/handler.healthResponse'
+            $ref: '#/definitions/handler.statusResponse'
       summary: Проверка доступности сервиса
+      tags:
+      - health
+  /ready:
+    get:
+      description: Проверяет соединение с базой данных.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.statusResponse'
+        "503":
+          description: База данных недоступна
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: Проверка готовности принимать запросы
       tags:
       - health
 swagger: "2.0"

@@ -17,6 +17,7 @@ const docTemplate = `{
     "paths": {
         "/api/v1/orders": {
             "get": {
+                "description": "Заказы идут в порядке создания. Без параметров отдаются первые 50.",
                 "produces": [
                     "application/json"
                 ],
@@ -24,6 +25,34 @@ const docTemplate = `{
                     "orders"
                 ],
                 "summary": "Получить список заказов",
+                "parameters": [
+                    {
+                        "enum": [
+                            "new",
+                            "processing",
+                            "completed",
+                            "cancelled"
+                        ],
+                        "type": "string",
+                        "description": "Только заказы в этом статусе",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 50,
+                        "description": "Размер страницы, от 1 до 200",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "default": 0,
+                        "description": "Сколько заказов пропустить",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -32,6 +61,12 @@ const docTemplate = `{
                             "items": {
                                 "$ref": "#/definitions/order.Order"
                             }
+                        }
+                    },
+                    "400": {
+                        "description": "Некорректные параметры списка",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
                         }
                     },
                     "500": {
@@ -249,6 +284,7 @@ const docTemplate = `{
         },
         "/health": {
             "get": {
+                "description": "Отвечает, пока процесс жив. Зависимости не проверяет.",
                 "produces": [
                     "application/json"
                 ],
@@ -260,7 +296,33 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/handler.healthResponse"
+                            "$ref": "#/definitions/handler.statusResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/ready": {
+            "get": {
+                "description": "Проверяет соединение с базой данных.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "health"
+                ],
+                "summary": "Проверка готовности принимать запросы",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.statusResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "База данных недоступна",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
                         }
                     }
                 }
@@ -281,7 +343,7 @@ const docTemplate = `{
                 }
             }
         },
-        "handler.healthResponse": {
+        "handler.statusResponse": {
             "type": "object",
             "properties": {
                 "status": {
