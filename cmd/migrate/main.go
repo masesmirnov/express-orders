@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -19,6 +20,7 @@ func main() {
 }
 
 func run() error {
+	service := flag.String("service", migrations.Orders, "whose schema to migrate: orders, catalog or cart")
 	up := flag.Bool("up", false, "apply all pending migrations")
 	down := flag.Bool("down", false, "roll back the last migration")
 	reset := flag.Bool("reset", false, "roll back all migrations")
@@ -27,7 +29,7 @@ func run() error {
 
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
-		return fmt.Errorf("DATABASE_URL is required")
+		return errors.New("DATABASE_URL is required")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -35,15 +37,19 @@ func run() error {
 
 	switch {
 	case *up:
-		return migrations.Up(ctx, databaseURL)
+		return migrations.Up(ctx, *service, databaseURL)
 	case *down:
-		return migrations.Down(ctx, databaseURL)
+		return migrations.Down(ctx, *service, databaseURL)
 	case *reset:
-		return migrations.Reset(ctx, databaseURL)
+		return migrations.Reset(ctx, *service, databaseURL)
 	case *status:
-		return migrations.Status(ctx, databaseURL)
+		lines, err := migrations.Status(ctx, *service, databaseURL)
+		for _, line := range lines {
+			fmt.Println(line)
+		}
+		return err
 	default:
 		flag.Usage()
-		return fmt.Errorf("choose one of -up, -down, -reset, -status")
+		return errors.New("choose one of -up, -down, -reset, -status")
 	}
 }

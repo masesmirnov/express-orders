@@ -24,16 +24,18 @@ func TestLoad_Defaults(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, config.Config{
-		HTTPAddr:          ":8080",
-		DatabaseURL:       databaseURL,
-		DBMaxConns:        10,
-		DBMinConns:        2,
-		DBConnMaxLifetime: 30 * time.Minute,
-		RequestTimeout:    5 * time.Second,
-		ShutdownTimeout:   10 * time.Second,
-		LogLevel:          slog.LevelInfo,
-		JWTSecret:         jwtSecret,
-		JWTTTL:            time.Hour,
+		Database: config.Database{
+			DatabaseURL:       databaseURL,
+			DBMaxConns:        10,
+			DBMinConns:        2,
+			DBConnMaxLifetime: 30 * time.Minute,
+		},
+		HTTPAddr:        ":8080",
+		RequestTimeout:  5 * time.Second,
+		ShutdownTimeout: 10 * time.Second,
+		LogLevel:        slog.LevelInfo,
+		JWTSecret:       jwtSecret,
+		JWTTTL:          time.Hour,
 	}, cfg)
 }
 

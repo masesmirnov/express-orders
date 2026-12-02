@@ -48,11 +48,11 @@ func run(m *testing.M) int {
 	}
 
 	ctx := context.Background()
-	if err := migrations.Reset(ctx, databaseURL); err != nil {
+	if err := migrations.Reset(ctx, migrations.Orders, databaseURL); err != nil {
 		fmt.Fprintln(os.Stderr, "reset migrations:", err)
 		return 1
 	}
-	if err := migrations.Up(ctx, databaseURL); err != nil {
+	if err := migrations.Up(ctx, migrations.Orders, databaseURL); err != nil {
 		fmt.Fprintln(os.Stderr, "apply migrations:", err)
 		return 1
 	}
@@ -362,10 +362,10 @@ func TestMigrations_DownAndUpAgain(t *testing.T) {
 		return found
 	}
 
-	require.NoError(t, migrations.Reset(ctx, databaseURL))
+	require.NoError(t, migrations.Reset(ctx, migrations.Orders, databaseURL))
 	assert.False(t, exists())
 
-	require.NoError(t, migrations.Up(ctx, databaseURL))
-	require.NoError(t, migrations.Up(ctx, databaseURL))
+	require.NoError(t, migrations.Up(ctx, migrations.Orders, databaseURL))
+	require.NoError(t, migrations.Up(ctx, migrations.Orders, databaseURL))
 	assert.True(t, exists())
 }

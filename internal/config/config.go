@@ -9,32 +9,53 @@ import (
 	"time"
 )
 
-type Config struct {
-	HTTPAddr          string
+type Database struct {
 	DatabaseURL       string
 	DBMaxConns        int32
 	DBMinConns        int32
 	DBConnMaxLifetime time.Duration
-	RequestTimeout    time.Duration
-	ShutdownTimeout   time.Duration
-	LogLevel          slog.Level
-	JWTSecret         string
-	JWTTTL            time.Duration
-	OperatorLogin     string
-	OperatorPassword  string
+}
+
+type Config struct {
+	Database
+	HTTPAddr         string
+	RequestTimeout   time.Duration
+	ShutdownTimeout  time.Duration
+	LogLevel         slog.Level
+	JWTSecret        string
+	JWTTTL           time.Duration
+	OperatorLogin    string
+	OperatorPassword string
+	CatalogAddr      string
+	CartAddr         string
+}
+
+type GRPC struct {
+	Database
+	GRPCAddr        string
+	ShutdownTimeout time.Duration
+	LogLevel        slog.Level
+}
+
+type Gateway struct {
+	HTTPAddr        string
+	OrdersURL       string
+	CatalogAddr     string
+	CartAddr        string
+	JWTSecret       string
+	RequestTimeout  time.Duration
+	ShutdownTimeout time.Duration
+	LogLevel        slog.Level
 }
 
 func Load() (Config, error) {
 	cfg := Config{
-		HTTPAddr:    envOrDefault("HTTP_ADDR", ":8080"),
-		DatabaseURL: os.Getenv("DATABASE_URL"),
-
+		HTTPAddr:         envOrDefault("HTTP_ADDR", ":8080"),
 		JWTSecret:        os.Getenv("JWT_SECRET"),
 		OperatorLogin:    os.Getenv("OPERATOR_LOGIN"),
 		OperatorPassword: os.Getenv("OPERATOR_PASSWORD"),
-	}
-	if cfg.DatabaseURL == "" {
-		return Config{}, errors.New("DATABASE_URL is required")
+		CatalogAddr:      os.Getenv("CATALOG_GRPC_ADDR"),
+		CartAddr:         os.Getenv("CART_GRPC_ADDR"),
 	}
 	if cfg.JWTSecret == "" {
 		return Config{}, errors.New("JWT_SECRET is required")
@@ -42,21 +63,12 @@ func Load() (Config, error) {
 	if cfg.OperatorLogin != "" && cfg.OperatorPassword == "" {
 		return Config{}, errors.New("OPERATOR_PASSWORD is required when OPERATOR_LOGIN is set")
 	}
+	if (cfg.CatalogAddr == "") != (cfg.CartAddr == "") {
+		return Config{}, errors.New("CATALOG_GRPC_ADDR and CART_GRPC_ADDR must be set together")
+	}
 
-	maxConns, err := envInt("DB_MAX_CONNS", 10)
-	if err != nil {
-		return Config{}, err
-	}
-	minConns, err := envInt("DB_MIN_CONNS", 2)
-	if err != nil {
-		return Config{}, err
-	}
-	if minConns > maxConns {
-		return Config{}, errors.New("DB_MIN_CONNS must not exceed DB_MAX_CONNS")
-	}
-	cfg.DBMaxConns, cfg.DBMinConns = int32(maxConns), int32(minConns)
-
-	if cfg.DBConnMaxLifetime, err = envDuration("DB_CONN_MAX_LIFETIME", 30*time.Minute); err != nil {
+	var err error
+	if cfg.Database, err = loadDatabase(); err != nil {
 		return Config{}, err
 	}
 	if cfg.RequestTimeout, err = envDuration("REQUEST_TIMEOUT", 5*time.Second); err != nil {
@@ -68,11 +80,92 @@ func Load() (Config, error) {
 	if cfg.JWTTTL, err = envDuration("JWT_TTL", time.Hour); err != nil {
 		return Config{}, err
 	}
-
-	if err := cfg.LogLevel.UnmarshalText([]byte(envOrDefault("LOG_LEVEL", "info"))); err != nil {
-		return Config{}, fmt.Errorf("LOG_LEVEL: %w", err)
+	if cfg.LogLevel, err = logLevel(); err != nil {
+		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func LoadGRPC() (GRPC, error) {
+	cfg := GRPC{GRPCAddr: envOrDefault("GRPC_ADDR", ":9090")}
+
+	var err error
+	if cfg.Database, err = loadDatabase(); err != nil {
+		return GRPC{}, err
+	}
+	if cfg.ShutdownTimeout, err = envDuration("SHUTDOWN_TIMEOUT", 10*time.Second); err != nil {
+		return GRPC{}, err
+	}
+	if cfg.LogLevel, err = logLevel(); err != nil {
+		return GRPC{}, err
+	}
+	return cfg, nil
+}
+
+func LoadGateway() (Gateway, error) {
+	cfg := Gateway{
+		HTTPAddr:    envOrDefault("HTTP_ADDR", ":8080"),
+		OrdersURL:   os.Getenv("ORDERS_URL"),
+		CatalogAddr: os.Getenv("CATALOG_GRPC_ADDR"),
+		CartAddr:    os.Getenv("CART_GRPC_ADDR"),
+		JWTSecret:   os.Getenv("JWT_SECRET"),
+	}
+	required := []struct{ key, value string }{
+		{"ORDERS_URL", cfg.OrdersURL},
+		{"CATALOG_GRPC_ADDR", cfg.CatalogAddr},
+		{"CART_GRPC_ADDR", cfg.CartAddr},
+		{"JWT_SECRET", cfg.JWTSecret},
+	}
+	for _, variable := range required {
+		if variable.value == "" {
+			return Gateway{}, fmt.Errorf("%s is required", variable.key)
+		}
+	}
+
+	var err error
+	if cfg.RequestTimeout, err = envDuration("REQUEST_TIMEOUT", 5*time.Second); err != nil {
+		return Gateway{}, err
+	}
+	if cfg.ShutdownTimeout, err = envDuration("SHUTDOWN_TIMEOUT", 10*time.Second); err != nil {
+		return Gateway{}, err
+	}
+	if cfg.LogLevel, err = logLevel(); err != nil {
+		return Gateway{}, err
+	}
+	return cfg, nil
+}
+
+func loadDatabase() (Database, error) {
+	database := Database{DatabaseURL: os.Getenv("DATABASE_URL")}
+	if database.DatabaseURL == "" {
+		return Database{}, errors.New("DATABASE_URL is required")
+	}
+
+	maxConns, err := envInt("DB_MAX_CONNS", 10)
+	if err != nil {
+		return Database{}, err
+	}
+	minConns, err := envInt("DB_MIN_CONNS", 2)
+	if err != nil {
+		return Database{}, err
+	}
+	if minConns > maxConns {
+		return Database{}, errors.New("DB_MIN_CONNS must not exceed DB_MAX_CONNS")
+	}
+	database.DBMaxConns, database.DBMinConns = int32(maxConns), int32(minConns)
+
+	if database.DBConnMaxLifetime, err = envDuration("DB_CONN_MAX_LIFETIME", 30*time.Minute); err != nil {
+		return Database{}, err
+	}
+	return database, nil
+}
+
+func logLevel() (slog.Level, error) {
+	var level slog.Level
+	if err := level.UnmarshalText([]byte(envOrDefault("LOG_LEVEL", "info"))); err != nil {
+		return 0, fmt.Errorf("LOG_LEVEL: %w", err)
+	}
+	return level, nil
 }
 
 func envOrDefault(key, fallback string) string {
