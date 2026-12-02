@@ -1,4 +1,12 @@
-x-database-url: &database-url postgres://${POSTGRES_USER:-orders}:${POSTGRES_PASSWORD:-orders}@postgres:5432/${POSTGRES_DB:-orders}?sslmode=disable
+x-service: &service
+  image: express-orders:local
+  build: .
+  stop_grace_period: 15s
+
+x-healthcheck: &healthcheck
+  interval: 5s
+  timeout: 3s
+  retries: 10
 
 services:
   postgres:
@@ -6,54 +14,119 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-orders}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orders}
-      POSTGRES_DB: ${POSTGRES_DB:-orders}
+      POSTGRES_DB: orders
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql
+      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d orders"]
       interval: 2s
       timeout: 5s
       retries: 15
 
-  migrate:
-    image: express-orders:local
-    build: .
-    entrypoint: ["/usr/local/bin/migrate", "-up"]
+  migrate-orders:
+    <<: *service
+    entrypoint: ["/usr/local/bin/migrate", "-service", "orders", "-up"]
     environment:
-      DATABASE_URL: *database-url
+      DATABASE_URL: postgres://${POSTGRES_USER:-orders}:${POSTGRES_PASSWORD:-orders}@postgres:5432/orders?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy
 
-  api:
-    image: express-orders:local
-    build: .
+  migrate-catalog:
+    <<: *service
+    entrypoint: ["/usr/local/bin/migrate", "-service", "catalog", "-up"]
     environment:
-      DATABASE_URL: *database-url
+      DATABASE_URL: postgres://${POSTGRES_USER:-orders}:${POSTGRES_PASSWORD:-orders}@postgres:5432/catalog?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  migrate-cart:
+    <<: *service
+    entrypoint: ["/usr/local/bin/migrate", "-service", "cart", "-up"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-orders}:${POSTGRES_PASSWORD:-orders}@postgres:5432/cart?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  catalog:
+    <<: *service
+    entrypoint: ["/usr/local/bin/catalog"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-orders}:${POSTGRES_PASSWORD:-orders}@postgres:5432/catalog?sslmode=disable
+      GRPC_ADDR: ":9090"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      migrate-catalog:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "/usr/local/bin/catalog", "-healthcheck"]
+
+  cart:
+    <<: *service
+    entrypoint: ["/usr/local/bin/cart"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-orders}:${POSTGRES_PASSWORD:-orders}@postgres:5432/cart?sslmode=disable
+      GRPC_ADDR: ":9090"
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      migrate-cart:
+        condition: service_completed_successfully
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "/usr/local/bin/cart", "-healthcheck"]
+
+  orders:
+    <<: *service
+    entrypoint: ["/usr/local/bin/api"]
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-orders}:${POSTGRES_PASSWORD:-orders}@postgres:5432/orders?sslmode=disable
       HTTP_ADDR: ":8080"
+      CATALOG_GRPC_ADDR: catalog:9090
+      CART_GRPC_ADDR: cart:9090
       JWT_SECRET: ${JWT_SECRET:?copy .env.example to .env and set JWT_SECRET}
       JWT_TTL: ${JWT_TTL:-1h}
       OPERATOR_LOGIN: ${OPERATOR_LOGIN:-}
       OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-}
-      DB_MAX_CONNS: ${DB_MAX_CONNS:-10}
-      DB_MIN_CONNS: ${DB_MIN_CONNS:-2}
-      DB_CONN_MAX_LIFETIME: ${DB_CONN_MAX_LIFETIME:-30m}
+      REQUEST_TIMEOUT: ${REQUEST_TIMEOUT:-5s}
+      SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-10s}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      migrate-orders:
+        condition: service_completed_successfully
+      catalog:
+        condition: service_healthy
+      cart:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "/usr/local/bin/api", "-healthcheck"]
+
+  gateway:
+    <<: *service
+    entrypoint: ["/usr/local/bin/gateway"]
+    environment:
+      HTTP_ADDR: ":8080"
+      ORDERS_URL: http://orders:8080
+      CATALOG_GRPC_ADDR: catalog:9090
+      CART_GRPC_ADDR: cart:9090
+      JWT_SECRET: ${JWT_SECRET:?copy .env.example to .env and set JWT_SECRET}
       REQUEST_TIMEOUT: ${REQUEST_TIMEOUT:-5s}
       SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-10s}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:
       - "${HTTP_PORT:-8080}:8080"
     depends_on:
-      migrate:
-        condition: service_completed_successfully
+      orders:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "/usr/local/bin/api", "-healthcheck"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    stop_grace_period: 15s
+      <<: *healthcheck
+      test: ["CMD", "/usr/local/bin/gateway", "-healthcheck"]
 
 volumes:
   postgres-data:

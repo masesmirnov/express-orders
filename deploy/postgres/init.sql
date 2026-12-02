@@ -1,0 +1,6 @@
+CREATE DATABASE catalog;
+CREATE DATABASE cart;
+
+CREATE DATABASE orders_test;
+CREATE DATABASE catalog_test;
+CREATE DATABASE cart_test;

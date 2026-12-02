@@ -30,6 +30,8 @@ import (
 
 var (
 	pool        *pgxpool.Pool
+	catalogPool *pgxpool.Pool
+	cartPool    *pgxpool.Pool
 	databaseURL string
 
 	customer = order.Actor{UserID: 1}
@@ -41,34 +43,46 @@ func TestMain(m *testing.M) {
 }
 
 func run(m *testing.M) int {
-	databaseURL = os.Getenv("TEST_DATABASE_URL")
-	if databaseURL == "" {
-		fmt.Fprintln(os.Stderr, "TEST_DATABASE_URL is required for integration tests")
-		return 1
-	}
-
 	ctx := context.Background()
-	if err := migrations.Reset(ctx, migrations.Orders, databaseURL); err != nil {
-		fmt.Fprintln(os.Stderr, "reset migrations:", err)
-		return 1
-	}
-	if err := migrations.Up(ctx, migrations.Orders, databaseURL); err != nil {
-		fmt.Fprintln(os.Stderr, "apply migrations:", err)
-		return 1
-	}
+	databaseURL = os.Getenv("TEST_DATABASE_URL")
 
-	var err error
-	pool, err = postgres.NewPool(ctx, postgres.PoolConfig{
-		DatabaseURL:     databaseURL,
-		MaxConns:        10,
-		MinConns:        1,
-		ConnMaxLifetime: time.Minute,
-	})
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "connect:", err)
-		return 1
+	databases := []struct {
+		service string
+		env     string
+		pool    **pgxpool.Pool
+	}{
+		{service: migrations.Orders, env: "TEST_DATABASE_URL", pool: &pool},
+		{service: migrations.Catalog, env: "TEST_CATALOG_DATABASE_URL", pool: &catalogPool},
+		{service: migrations.Cart, env: "TEST_CART_DATABASE_URL", pool: &cartPool},
 	}
-	defer pool.Close()
+	for _, database := range databases {
+		url := os.Getenv(database.env)
+		if url == "" {
+			fmt.Fprintln(os.Stderr, database.env, "is required for integration tests")
+			return 1
+		}
+		if err := migrations.Reset(ctx, database.service, url); err != nil {
+			fmt.Fprintln(os.Stderr, "reset", database.service, "migrations:", err)
+			return 1
+		}
+		if err := migrations.Up(ctx, database.service, url); err != nil {
+			fmt.Fprintln(os.Stderr, "apply", database.service, "migrations:", err)
+			return 1
+		}
+
+		opened, err := postgres.NewPool(ctx, postgres.PoolConfig{
+			DatabaseURL:     url,
+			MaxConns:        10,
+			MinConns:        1,
+			ConnMaxLifetime: time.Minute,
+		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "connect to", database.service, "database:", err)
+			return 1
+		}
+		defer opened.Close()
+		*database.pool = opened
+	}
 
 	return m.Run()
 }
@@ -214,7 +228,7 @@ func TestUpdate(t *testing.T) {
 }
 
 func TestUpdateStatus_ConcurrentClients(t *testing.T) {
-	svc := service.NewOrderService(newRepository(t))
+	svc := service.NewOrderService(newRepository(t), nil)
 	created, err := svc.Create(context.Background(), customer, order.CreateOrderInput{Items: newOrder(t).Items})
 	require.NoError(t, err)
 	_, err = svc.UpdateStatus(context.Background(), operator, created.ID, order.StatusProcessing)
@@ -291,7 +305,7 @@ func TestAPI_OrderLifecycle(t *testing.T) {
 	require.NoError(t, authService.EnsureOperator(context.Background(), auth.Credentials{Login: "chief", Password: "chief-password"}))
 
 	router := handler.NewRouter(handler.Dependencies{
-		Orders:         service.NewOrderService(orders),
+		Orders:         service.NewOrderService(orders, nil),
 		Auth:           authService,
 		Tokens:         tokens,
 		Storage:        pool,

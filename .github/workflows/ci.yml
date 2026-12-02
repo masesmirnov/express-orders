@@ -17,16 +17,18 @@ jobs:
         env:
           POSTGRES_USER: orders
           POSTGRES_PASSWORD: orders
-          POSTGRES_DB: orders_test
+          POSTGRES_DB: orders
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U orders -d orders_test"
+          --health-cmd "pg_isready -U orders -d orders"
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
     env:
       TEST_DATABASE_URL: postgres://orders:orders@localhost:5432/orders_test?sslmode=disable
+      TEST_CATALOG_DATABASE_URL: postgres://orders:orders@localhost:5432/catalog_test?sslmode=disable
+      TEST_CART_DATABASE_URL: postgres://orders:orders@localhost:5432/cart_test?sslmode=disable
     steps:
       - uses: actions/checkout@v7
 
@@ -43,10 +45,13 @@ jobs:
       - name: Lint
         run: make lint
 
-      - name: Swagger matches the code
+      - name: Generated code matches the contracts
         run: |
-          make swagger
-          git diff --exit-code docs
+          make proto swagger
+          git diff --exit-code internal/gen docs
+
+      - name: Test databases
+        run: psql postgres://orders:orders@localhost:5432/orders -f deploy/postgres/init.sql
 
       - name: Unit and API tests
         run: go test -race -count=1 ./...
