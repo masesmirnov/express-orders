@@ -1,0 +1,55 @@
+version: "2"
+
+run:
+  build-tags:
+    - integration
+
+linters:
+  enable:
+    - depguard
+    - errorlint
+    - exhaustive
+    - intrange
+    - recvcheck
+    - rowserrcheck
+    - sqlclosecheck
+  settings:
+    exhaustive:
+      default-signifies-exhaustive: true
+    depguard:
+      rules:
+        domain:
+          list-mode: strict
+          files:
+            - "**/internal/order/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+        service:
+          files:
+            - "**/internal/service/*.go"
+            - "!$test"
+          deny:
+            - pkg: github.com/masesmirnov/express-orders/internal/handler
+              desc: scenarios do not know about HTTP
+            - pkg: github.com/masesmirnov/express-orders/internal/repository
+              desc: scenarios work with storage through order.Repository
+            - pkg: github.com/masesmirnov/express-orders/internal/grpcclient
+              desc: scenarios work with neighbours through their own interfaces
+  exclusions:
+    paths:
+      - internal/gen
+      - docs
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/masesmirnov/express-orders
+  exclusions:
+    paths:
+      - internal/gen
+      - docs

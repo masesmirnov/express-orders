@@ -1,6 +1,9 @@
+name: express-orders
+
 x-service: &service
   image: express-orders:local
   build: .
+  restart: unless-stopped
   stop_grace_period: 15s
 
 x-healthcheck: &healthcheck
@@ -11,6 +14,7 @@ x-healthcheck: &healthcheck
 services:
   postgres:
     image: postgres:18-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-orders}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orders}
@@ -28,6 +32,7 @@ services:
 
   kafka:
     image: apache/kafka:4.4.0
+    restart: unless-stopped
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -53,6 +58,7 @@ services:
 
   kafka-topics:
     image: apache/kafka:4.4.0
+    restart: "no"
     entrypoint: ["/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:19092"]
     command: ["--create", "--if-not-exists", "--topic", "orders.events", "--partitions", "3", "--replication-factor", "1"]
     depends_on:
@@ -61,23 +67,27 @@ services:
 
   jaeger:
     image: jaegertracing/jaeger:2.23.0
+    restart: unless-stopped
     ports:
       - "127.0.0.1:${JAEGER_PORT:-16686}:16686"
 
   prometheus:
     image: prom/prometheus:v3.16.0
+    restart: unless-stopped
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
       - --enable-feature=exemplar-storage
     volumes:
       - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/rules.yml:/etc/prometheus/rules.yml:ro
       - prometheus-data:/prometheus
     ports:
       - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
 
   grafana:
     image: grafana/grafana:13.3.2
+    restart: unless-stopped
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
@@ -97,6 +107,7 @@ services:
 
   migrate-orders:
     <<: *service
+    restart: "no"
     entrypoint: ["/usr/local/bin/migrate", "-service", "orders", "-up"]
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-orders}:${POSTGRES_PASSWORD:-orders}@postgres:5432/orders?sslmode=disable
@@ -106,6 +117,7 @@ services:
 
   migrate-catalog:
     <<: *service
+    restart: "no"
     entrypoint: ["/usr/local/bin/migrate", "-service", "catalog", "-up"]
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-orders}:${POSTGRES_PASSWORD:-orders}@postgres:5432/catalog?sslmode=disable
@@ -115,6 +127,7 @@ services:
 
   migrate-cart:
     <<: *service
+    restart: "no"
     entrypoint: ["/usr/local/bin/migrate", "-service", "cart", "-up"]
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-orders}:${POSTGRES_PASSWORD:-orders}@postgres:5432/cart?sslmode=disable
@@ -171,7 +184,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?copy .env.example to .env and set JWT_SECRET}
       JWT_TTL: ${JWT_TTL:-1h}
       OPERATOR_LOGIN: ${OPERATOR_LOGIN:-}
-      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:-}
+      OPERATOR_PASSWORD: ${OPERATOR_PASSWORD:?copy .env.example to .env and set OPERATOR_PASSWORD}
       REQUEST_TIMEOUT: ${REQUEST_TIMEOUT:-5s}
       RESERVATION_TTL: ${RESERVATION_TTL:-30s}
       SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-10s}

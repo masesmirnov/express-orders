@@ -28,7 +28,7 @@ db-up:
 	docker compose up -d --wait postgres kafka
 
 run:
-	go run ./cmd/api
+	set -a && . ./.env && set +a && go run ./cmd/api
 
 build:
 	go build ./...

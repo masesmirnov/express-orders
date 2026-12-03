@@ -11,6 +11,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:18-alpine
@@ -58,7 +59,7 @@ jobs:
       - name: Generated code matches the contracts
         run: |
           make proto swagger
-          git diff --exit-code internal/gen docs
+          test -z "$(git status --porcelain internal/gen docs)"
 
       - name: Test databases
         run: psql postgres://orders:orders@localhost:5432/orders -f deploy/postgres/init.sql
@@ -74,3 +75,9 @@ jobs:
 
       - name: Docker image
         run: docker build -t express-orders:ci .
+
+      - name: Compose file and Kubernetes manifests
+        run: |
+          cp deploy/k8s/secrets.example.env deploy/k8s/secrets.env
+          kubectl kustomize deploy/k8s > /dev/null
+          JWT_SECRET=ci OPERATOR_PASSWORD=ci docker compose config -q
