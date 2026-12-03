@@ -12,13 +12,16 @@ import (
 	"time"
 
 	"github.com/masesmirnov/express-orders/internal/auth"
+	"github.com/masesmirnov/express-orders/internal/broker"
 	"github.com/masesmirnov/express-orders/internal/config"
+	"github.com/masesmirnov/express-orders/internal/events"
 	cartv1 "github.com/masesmirnov/express-orders/internal/gen/cart/v1"
 	catalogv1 "github.com/masesmirnov/express-orders/internal/gen/catalog/v1"
 	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/handler"
 	"github.com/masesmirnov/express-orders/internal/httpserver"
 	"github.com/masesmirnov/express-orders/internal/telemetry"
+	"github.com/masesmirnov/express-orders/internal/web"
 )
 
 func main() {
@@ -75,11 +78,12 @@ func run() error {
 	metrics := telemetry.NewRegistry()
 	opsStopped := telemetry.StartOps(ctx, cfg.OpsAddr, metrics, logger)
 
-	router := handler.NewGatewayRouter(handler.GatewayDependencies{
+	deps := handler.GatewayDependencies{
 		Catalog: grpcclient.NewCatalog(catalogConn),
 		Cart:    grpcclient.NewCart(cartConn),
 		Tokens:  tokens,
 		Orders:  handler.NewOrdersProxy(ordersURL),
+		Pages:   web.Handler(),
 		Backends: handler.Pingers{
 			grpcclient.NewHealth(catalogConn, catalogv1.CatalogService_ServiceDesc.ServiceName),
 			grpcclient.NewHealth(cartConn, cartv1.CartService_ServiceDesc.ServiceName),
@@ -88,14 +92,30 @@ func run() error {
 		Logger:         logger,
 		Metrics:        metrics,
 		RequestTimeout: cfg.RequestTimeout,
-	})
-	err = httpserver.Run(ctx, router, httpserver.Config{
+	}
+
+	feedStopped := make(chan struct{})
+	if len(cfg.KafkaBrokers) > 0 {
+		hub := events.NewHub()
+		deps.Events = hub
+		go func() {
+			defer close(feedStopped)
+			if err := broker.Follow(ctx, cfg.KafkaBrokers, cfg.KafkaTopic, func(payload []byte) { hub.Publish(payload) }, logger); err != nil {
+				logger.Error("event feed stopped", slog.String("error", err.Error()))
+			}
+		}()
+	} else {
+		close(feedStopped)
+	}
+
+	err = httpserver.Run(ctx, handler.NewGatewayRouter(deps), httpserver.Config{
 		Address:         cfg.HTTPAddr,
 		RequestTimeout:  cfg.RequestTimeout,
 		ShutdownTimeout: cfg.ShutdownTimeout,
 	}, logger)
 
 	stop()
+	<-feedStopped
 	<-opsStopped
 	return err
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/masesmirnov/express-orders/internal/auth"
 	"github.com/masesmirnov/express-orders/internal/cart"
 	"github.com/masesmirnov/express-orders/internal/catalog"
+	"github.com/masesmirnov/express-orders/internal/events"
 	cartv1 "github.com/masesmirnov/express-orders/internal/gen/cart/v1"
 	catalogv1 "github.com/masesmirnov/express-orders/internal/gen/catalog/v1"
 	"github.com/masesmirnov/express-orders/internal/grpcclient"
@@ -29,6 +30,7 @@ import (
 	"github.com/masesmirnov/express-orders/internal/outbox"
 	"github.com/masesmirnov/express-orders/internal/repository/memory"
 	"github.com/masesmirnov/express-orders/internal/service"
+	"github.com/masesmirnov/express-orders/internal/web"
 )
 
 type cartView struct {
@@ -47,6 +49,8 @@ type productView struct {
 	ID    int64 `json:"id"`
 	Stock int32 `json:"stock"`
 }
+
+var feed = events.NewHub()
 
 func newGateway(t *testing.T) http.Handler {
 	t.Helper()
@@ -119,6 +123,8 @@ func newGateway(t *testing.T) http.Handler {
 		Cart:    cartClient,
 		Tokens:  tokens,
 		Orders:  handler.NewOrdersProxy(ordersURL),
+		Pages:   web.Handler(),
+		Events:  feed,
 		Backends: handler.Pingers{
 			grpcclient.NewHealth(connection, catalogv1.CatalogService_ServiceDesc.ServiceName),
 			grpcclient.NewHealth(connection, cartv1.CartService_ServiceDesc.ServiceName),

@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -64,12 +65,19 @@ func (m *httpMetrics) middleware(next http.Handler) http.Handler {
 	})
 }
 
-// tracingMiddleware starts a span for every request except the probes, which
-// arrive every few seconds and say nothing about customers.
+// tracingMiddleware starts a span for every API request. Probes arrive every
+// few seconds and say nothing about customers, pages are static files, and
+// the event feed stays open for as long as the operator watches it.
 func tracingMiddleware() func(http.Handler) http.Handler {
 	return otelhttp.NewMiddleware("http",
 		otelhttp.WithFilter(func(r *http.Request) bool {
-			return r.URL.Path != "/health" && r.URL.Path != "/ready"
+			switch {
+			case r.URL.Path == "/health", r.URL.Path == "/ready", r.URL.Path == "/", r.URL.Path == eventsStreamPath:
+				return false
+			case strings.HasPrefix(r.URL.Path, "/assets/"):
+				return false
+			}
+			return true
 		}),
 		otelhttp.WithSpanNameFormatter(func(_ string, r *http.Request) string {
 			return methodLabel(r.Method) + " " + r.URL.Path

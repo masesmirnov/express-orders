@@ -1,0 +1,74 @@
+package events
+
+import (
+	"encoding/json"
+	"sync"
+
+	"github.com/masesmirnov/express-orders/internal/order"
+)
+
+const (
+	subscriberBuffer = 64
+	rememberedOrders = 100_000
+)
+
+// Hub hands order events to everyone who is watching them right now.
+//
+// The broker delivers an event at least once, so the hub remembers the last
+// version of every order it has passed on and drops a repeat or an older
+// version. A watcher that reads too slowly misses events instead of holding
+// the others back.
+type Hub struct {
+	mu          sync.Mutex
+	subscribers map[chan []byte]struct{}
+	versions    map[int64]int
+}
+
+func NewHub() *Hub {
+	return &Hub{
+		subscribers: make(map[chan []byte]struct{}),
+		versions:    make(map[int64]int),
+	}
+}
+
+// Publish passes the event on and reports whether it was new.
+func (h *Hub) Publish(payload []byte) bool {
+	var event order.Event
+	if err := json.Unmarshal(payload, &event); err != nil || event.OrderID == 0 {
+		return false
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if event.Version <= h.versions[event.OrderID] {
+		return false
+	}
+	if len(h.versions) >= rememberedOrders {
+		clear(h.versions)
+	}
+	h.versions[event.OrderID] = event.Version
+
+	for subscriber := range h.subscribers {
+		select {
+		case subscriber <- payload:
+		default:
+		}
+	}
+	return true
+}
+
+// Subscribe returns a stream of new events and a function that ends it.
+func (h *Hub) Subscribe() (<-chan []byte, func()) {
+	subscriber := make(chan []byte, subscriberBuffer)
+
+	h.mu.Lock()
+	h.subscribers[subscriber] = struct{}{}
+	h.mu.Unlock()
+
+	return subscriber, func() {
+		h.mu.Lock()
+		delete(h.subscribers, subscriber)
+		h.mu.Unlock()
+	}
+}

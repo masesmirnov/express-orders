@@ -29,6 +29,7 @@ const (
 	codeProductNotFound         = "PRODUCT_NOT_FOUND"
 	codeCheckoutUnavailable     = "CHECKOUT_UNAVAILABLE"
 	codeServiceUnavailable      = "SERVICE_UNAVAILABLE"
+	codeEventsUnavailable       = "EVENTS_UNAVAILABLE"
 	codeOrderNotFound           = "ORDER_NOT_FOUND"
 	codeInvalidStatusTransition = "INVALID_STATUS_TRANSITION"
 	codeConcurrentUpdate        = "CONCURRENT_UPDATE"
@@ -78,6 +79,8 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	case errors.Is(err, grpcclient.ErrUnavailable):
 		h.logger.WarnContext(r.Context(), "backend service is unavailable", h.errorAttrs(r, err)...)
 		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: grpcclient.ErrUnavailable.Error(), Code: codeServiceUnavailable})
+	case errors.Is(err, errEventsUnavailable):
+		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: err.Error(), Code: codeEventsUnavailable})
 	case errors.Is(err, order.ErrEmptyCart):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: order.ErrEmptyCart.Error(), Code: codeEmptyCart})
 	case errors.Is(err, order.ErrOutOfStock):

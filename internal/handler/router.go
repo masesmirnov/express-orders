@@ -46,6 +46,7 @@ type Handler struct {
 	tokens  *auth.TokenManager
 	catalog *grpcclient.Catalog
 	cart    *grpcclient.Cart
+	events  EventStream
 	storage Pinger
 	logger  *slog.Logger
 }

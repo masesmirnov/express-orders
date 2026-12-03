@@ -28,6 +28,8 @@ type GatewayDependencies struct {
 	Cart           *grpcclient.Cart
 	Tokens         *auth.TokenManager
 	Orders         http.Handler
+	Pages          http.Handler
+	Events         EventStream
 	Backends       Pinger
 	Logger         *slog.Logger
 	Metrics        prometheus.Registerer
@@ -47,12 +49,15 @@ func (p Pingers) Ping(ctx context.Context) error {
 }
 
 // NewGatewayRouter builds the public entry point. Catalog and cart routes are
-// translated into gRPC calls, everything else goes to the order service.
+// translated into gRPC calls, the pages of the storefront and the event feed
+// are served by the gateway itself, everything else goes to the order
+// service. Events may be nil: then the feed answers that it is not configured.
 func NewGatewayRouter(deps GatewayDependencies) http.Handler {
 	h := &Handler{
 		catalog: deps.Catalog,
 		cart:    deps.Cart,
 		tokens:  deps.Tokens,
+		events:  deps.Events,
 		storage: deps.Backends,
 		logger:  deps.Logger,
 	}
@@ -65,6 +70,9 @@ func NewGatewayRouter(deps GatewayDependencies) http.Handler {
 
 	router.Get("/health", h.health)
 	router.Get("/ready", h.ready)
+	router.Get("/", deps.Pages.ServeHTTP)
+	router.Get("/assets/*", deps.Pages.ServeHTTP)
+	router.With(h.authenticate).Get(eventsStreamPath, h.streamEvents)
 	router.Group(func(r chi.Router) {
 		r.Use(timeoutMiddleware(deps.RequestTimeout))
 		r.Get("/api/v1/catalog/products", h.listProducts)

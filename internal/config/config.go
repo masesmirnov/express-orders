@@ -50,6 +50,8 @@ type Gateway struct {
 	HTTPAddr        string
 	OpsAddr         string
 	OTLPEndpoint    string
+	KafkaBrokers    []string
+	KafkaTopic      string
 	OrdersURL       string
 	CatalogAddr     string
 	CartAddr        string
@@ -141,6 +143,10 @@ func LoadGateway() (Gateway, error) {
 		CatalogAddr:  os.Getenv("CATALOG_GRPC_ADDR"),
 		CartAddr:     os.Getenv("CART_GRPC_ADDR"),
 		JWTSecret:    os.Getenv("JWT_SECRET"),
+		KafkaTopic:   envOrDefault("KAFKA_TOPIC", "orders.events"),
+	}
+	if brokers := os.Getenv("KAFKA_BROKERS"); brokers != "" {
+		cfg.KafkaBrokers = strings.Split(brokers, ",")
 	}
 	required := []struct{ key, value string }{
 		{"ORDERS_URL", cfg.OrdersURL},

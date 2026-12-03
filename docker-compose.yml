@@ -200,6 +200,7 @@ services:
       ORDERS_URL: http://orders:8080
       CATALOG_GRPC_ADDR: catalog:9090
       CART_GRPC_ADDR: cart:9090
+      KAFKA_BROKERS: kafka:19092
       JWT_SECRET: ${JWT_SECRET:?copy .env.example to .env and set JWT_SECRET}
       REQUEST_TIMEOUT: ${REQUEST_TIMEOUT:-5s}
       SHUTDOWN_TIMEOUT: ${SHUTDOWN_TIMEOUT:-10s}

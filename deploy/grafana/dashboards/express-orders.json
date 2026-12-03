@@ -56,7 +56,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(http_requests_total{job=\"gateway\",route!~\"/health|/ready\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(http_requests_total{job=\"gateway\",route!~\"/health|/ready|/|/assets/.*|/api/v1/events/stream\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "editorMode": "code",
@@ -119,7 +119,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * (sum(rate(http_requests_total{job=\"gateway\",status=~\"5..\",route!~\"/health|/ready\"}[$__rate_interval])) or vector(0)) / clamp_min(sum(rate(http_requests_total{job=\"gateway\",route!~\"/health|/ready\"}[$__rate_interval])) or vector(0), 0.000001)",
+          "expr": "100 * (sum(rate(http_requests_total{job=\"gateway\",status=~\"5..\",route!~\"/health|/ready|/|/assets/.*|/api/v1/events/stream\"}[$__rate_interval])) or vector(0)) / clamp_min(sum(rate(http_requests_total{job=\"gateway\",route!~\"/health|/ready|/|/assets/.*|/api/v1/events/stream\"}[$__rate_interval])) or vector(0), 0.000001)",
           "legendFormat": "",
           "refId": "A",
           "editorMode": "code",
@@ -182,7 +182,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"gateway\",route!~\"/health|/ready\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"gateway\",route!~\"/health|/ready|/|/assets/.*|/api/v1/events/stream\"}[$__rate_interval])))",
           "legendFormat": "",
           "refId": "A",
           "editorMode": "code",
@@ -446,7 +446,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (job) (rate(http_requests_total{route!~\"/health|/ready\"}[$__rate_interval]))",
+          "expr": "sum by (job) (rate(http_requests_total{route!~\"/health|/ready|/|/assets/.*|/api/v1/events/stream\"}[$__rate_interval]))",
           "legendFormat": "{{job}}",
           "refId": "A",
           "editorMode": "code",
@@ -580,7 +580,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"gateway\",route!~\"/health|/ready\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"gateway\",route!~\"/health|/ready|/|/assets/.*|/api/v1/events/stream\"}[$__rate_interval])))",
           "legendFormat": "p50",
           "refId": "A",
           "editorMode": "code",
@@ -591,7 +591,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"gateway\",route!~\"/health|/ready\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"gateway\",route!~\"/health|/ready|/|/assets/.*|/api/v1/events/stream\"}[$__rate_interval])))",
           "legendFormat": "p95",
           "refId": "B",
           "editorMode": "code",
@@ -602,7 +602,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"gateway\",route!~\"/health|/ready\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{job=\"gateway\",route!~\"/health|/ready|/|/assets/.*|/api/v1/events/stream\"}[$__rate_interval])))",
           "legendFormat": "p99",
           "refId": "C",
           "editorMode": "code",
@@ -711,7 +711,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (class) (label_replace(rate(http_requests_total{job=\"gateway\",route!~\"/health|/ready\"}[$__rate_interval]), \"class\", \"${1}xx\", \"status\", \"(.)..\"))",
+          "expr": "sum by (class) (label_replace(rate(http_requests_total{job=\"gateway\",route!~\"/health|/ready|/|/assets/.*|/api/v1/events/stream\"}[$__rate_interval]), \"class\", \"${1}xx\", \"status\", \"(.)..\"))",
           "legendFormat": "{{class}}",
           "refId": "A",
           "editorMode": "code",
@@ -819,7 +819,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (job, le) (rate(http_request_duration_seconds_bucket{route!~\"/health|/ready\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (job, le) (rate(http_request_duration_seconds_bucket{route!~\"/health|/ready|/|/assets/.*|/api/v1/events/stream\"}[$__rate_interval])))",
           "legendFormat": "{{job}}",
           "refId": "A",
           "editorMode": "code",

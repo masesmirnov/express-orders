@@ -353,6 +353,49 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/events/stream": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Поток Server-Sent Events: каждое сообщение это событие заказа из Kafka. Соединение держится открытым, раз в 15 секунд приходит комментарий для проверки связи.",
+                "produces": [
+                    "text/event-stream"
+                ],
+                "tags": [
+                    "events"
+                ],
+                "summary": "Живая лента событий о заказах",
+                "responses": {
+                    "200": {
+                        "description": "data: {событие}",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    "401": {
+                        "description": "Нет токена, он повреждён или просрочен",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Лента доступна только оператору",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Шлюз запущен без Kafka",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/orders": {
             "get": {
                 "security": [
@@ -379,6 +422,17 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Только заказы в этом статусе",
                         "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "oldest",
+                            "newest"
+                        ],
+                        "type": "string",
+                        "default": "oldest",
+                        "description": "Порядок: сначала старые или сначала новые",
+                        "name": "sort",
                         "in": "query"
                     },
                     {

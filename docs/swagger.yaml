@@ -414,6 +414,35 @@ paths:
       summary: Получить товары магазина
       tags:
       - catalog
+  /api/v1/events/stream:
+    get:
+      description: 'Поток Server-Sent Events: каждое сообщение это событие заказа
+        из Kafka. Соединение держится открытым, раз в 15 секунд приходит комментарий
+        для проверки связи.'
+      produces:
+      - text/event-stream
+      responses:
+        "200":
+          description: 'data: {событие}'
+          schema:
+            type: string
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "403":
+          description: Лента доступна только оператору
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "503":
+          description: Шлюз запущен без Kafka
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Живая лента событий о заказах
+      tags:
+      - events
   /api/v1/orders:
     get:
       description: Заказы идут в порядке создания. Без параметров отдаются первые
@@ -427,6 +456,14 @@ paths:
         - cancelled
         in: query
         name: status
+        type: string
+      - default: oldest
+        description: 'Порядок: сначала старые или сначала новые'
+        enum:
+        - oldest
+        - newest
+        in: query
+        name: sort
         type: string
       - default: 50
         description: Размер страницы, от 1 до 200
