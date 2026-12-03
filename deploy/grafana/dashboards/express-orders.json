@@ -289,8 +289,8 @@
     {
       "id": 5,
       "type": "stat",
-      "title": "Очередь outbox",
-      "description": "Сообщения, чьё время пришло, и те, что повторяются после сбоя.",
+      "title": "Ждут доставки",
+      "description": "Сообщения outbox, чьё время пришло, и те, что повторяются после сбоя.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -353,7 +353,7 @@
       "id": 6,
       "type": "stat",
       "title": "Пул базы занят",
-      "description": "Доля занятых соединений с базой во всех пулах.",
+      "description": "Самый загруженный из пулов соединений с базой.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -370,7 +370,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "100 * sum(db_pool_acquired_connections) / sum(db_pool_max_connections)",
+          "expr": "100 * max(db_pool_acquired_connections / db_pool_max_connections)",
           "legendFormat": "",
           "refId": "A",
           "editorMode": "code",
@@ -956,7 +956,7 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 6,
         "x": 0,
         "y": 22
       },
@@ -1046,7 +1046,7 @@
               },
               {
                 "id": "displayName",
-                "value": "409 товара не хватило"
+                "value": "409 отказ: нет товара или истёк резерв"
               }
             ]
           },
@@ -1084,7 +1084,7 @@
               },
               {
                 "id": "displayName",
-                "value": "503 сосед недоступен"
+                "value": "503 сервис недоступен"
               }
             ]
           },
@@ -1133,8 +1133,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
+        "w": 6,
+        "x": 6,
         "y": 22
       },
       "targets": [
@@ -1254,8 +1254,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 16,
+        "w": 6,
+        "x": 12,
         "y": 22
       },
       "targets": [
@@ -1346,6 +1346,84 @@
     },
     {
       "id": 16,
+      "type": "timeseries",
+      "title": "Отставание обработчика outbox",
+      "description": "Сколько ждёт самое старое сообщение, чьё время уже пришло.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 18,
+        "y": 22
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max(outbox_oldest_due_message_age_seconds)",
+          "legendFormat": "ожидание",
+          "refId": "A",
+          "editorMode": "code",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#3987e5"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": true,
+            "lineInterpolation": "linear",
+            "axisBorderShow": false,
+            "axisGridShow": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ожидание"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#3987e5"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 17,
       "type": "row",
       "title": "Ресурсы",
       "collapsed": false,
@@ -1358,7 +1436,7 @@
       "panels": []
     },
     {
-      "id": 17,
+      "id": 18,
       "type": "timeseries",
       "title": "Занятые соединения с базой",
       "description": "У каждого сервиса свой пул, предел задаёт DB_MAX_CONNS.",
@@ -1467,7 +1545,7 @@
       }
     },
     {
-      "id": 18,
+      "id": 19,
       "type": "timeseries",
       "title": "Запросы, ждавшие соединение, в секунду",
       "description": "Растёт, когда пул мал для нагрузки.",
@@ -1575,7 +1653,7 @@
       }
     },
     {
-      "id": 19,
+      "id": 20,
       "type": "timeseries",
       "title": "Процессор, ядер",
       "description": "Сколько ядер занимает процесс.",
@@ -1698,7 +1776,7 @@
       }
     },
     {
-      "id": 20,
+      "id": 21,
       "type": "timeseries",
       "title": "Горутины",
       "description": "Ровная линия под нагрузкой значит, что утечек нет.",
@@ -1822,7 +1900,7 @@
       }
     },
     {
-      "id": 21,
+      "id": 22,
       "type": "timeseries",
       "title": "Память процесса",
       "description": "Резидентная память.",
