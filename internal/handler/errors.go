@@ -3,10 +3,12 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 
 	"github.com/masesmirnov/express-orders/internal/auth"
+	"github.com/masesmirnov/express-orders/internal/cart"
 	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/order"
 	"github.com/masesmirnov/express-orders/internal/requestid"
@@ -14,6 +16,7 @@ import (
 
 const (
 	codeInvalidJSON             = "INVALID_JSON"
+	codePayloadTooLarge         = "PAYLOAD_TOO_LARGE"
 	codeRouteNotFound           = "ROUTE_NOT_FOUND"
 	codeMethodNotAllowed        = "METHOD_NOT_ALLOWED"
 	codeInvalidID               = "INVALID_ID"
@@ -41,10 +44,14 @@ const (
 	codeTimeout                 = "TIMEOUT"
 )
 
+const statusClientClosedRequest = 499
+
 var (
-	errInvalidJSON  = errors.New("request body must be valid JSON")
-	errInvalidID    = errors.New("identifier in the path must be a positive integer")
-	errMissingToken = errors.New("authorization token is required")
+	errInvalidJSON     = errors.New("request body must be valid JSON")
+	errBodyTooLarge    = errors.New("request body must not exceed 1 MB")
+	errInvalidID       = errors.New("identifier in the path must be a positive integer")
+	errMissingToken    = errors.New("authorization token is required")
+	errInvalidQuantity = fmt.Errorf("quantity must be between 0 and %d", cart.MaxQuantity)
 )
 
 type ErrorResponse struct {
@@ -56,6 +63,8 @@ func (h *common) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, errInvalidJSON):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeInvalidJSON})
+	case errors.Is(err, errBodyTooLarge):
+		writeJSON(w, http.StatusRequestEntityTooLarge, ErrorResponse{Error: err.Error(), Code: codePayloadTooLarge})
 	case errors.Is(err, errInvalidID):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeInvalidID})
 	case errors.Is(err, order.ErrInvalidFilter):
@@ -76,6 +85,8 @@ func (h *common) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusForbidden, ErrorResponse{Error: err.Error(), Code: codeForbidden})
 	case errors.Is(err, errProductNotFound):
 		writeJSON(w, http.StatusNotFound, ErrorResponse{Error: err.Error(), Code: codeProductNotFound})
+	case errors.Is(err, errInvalidQuantity):
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
 	case errors.Is(err, grpcclient.ErrInvalidArgument):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
 	case errors.Is(err, grpcclient.ErrUnavailable):
@@ -108,7 +119,7 @@ func (h *common) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusConflict, ErrorResponse{Error: order.ErrConcurrentUpdate.Error(), Code: codeConcurrentUpdate})
 	case errors.Is(err, context.Canceled):
 		h.logger.InfoContext(r.Context(), "request cancelled by client", h.errorAttrs(r, err)...)
-		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: "request was cancelled", Code: codeRequestCancelled})
+		writeJSON(w, statusClientClosedRequest, ErrorResponse{Error: "request was cancelled", Code: codeRequestCancelled})
 	case errors.Is(err, context.DeadlineExceeded):
 		h.logger.WarnContext(r.Context(), "request deadline exceeded", h.errorAttrs(r, err)...)
 		writeJSON(w, http.StatusGatewayTimeout, ErrorResponse{Error: "request took too long", Code: codeTimeout})

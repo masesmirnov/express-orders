@@ -116,7 +116,7 @@ definitions:
     properties:
       items:
         items:
-          $ref: '#/definitions/order.Item'
+          $ref: '#/definitions/order.NewItem'
         type: array
     type: object
   order.Item:
@@ -129,6 +129,18 @@ definitions:
         type: integer
       product_id:
         example: 42
+        type: integer
+      quantity:
+        example: 1
+        type: integer
+    type: object
+  order.NewItem:
+    properties:
+      name:
+        example: Keyboard
+        type: string
+      price:
+        example: 500000
         type: integer
       quantity:
         example: 1
@@ -222,8 +234,16 @@ paths:
           description: Неверный логин или пароль
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+        "413":
+          description: Тело запроса больше 1 МБ
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
       summary: Получить токен доступа
@@ -257,8 +277,16 @@ paths:
           description: Логин уже занят
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+        "413":
+          description: Тело запроса больше 1 МБ
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
       summary: Зарегистрировать покупателя
@@ -275,6 +303,10 @@ paths:
             $ref: '#/definitions/handler.ErrorResponse'
         "503":
           description: Корзина недоступна
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
       security:
@@ -296,6 +328,10 @@ paths:
             $ref: '#/definitions/handler.ErrorResponse'
         "503":
           description: Корзина или каталог недоступны
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
       security:
@@ -328,6 +364,10 @@ paths:
             $ref: '#/definitions/handler.ErrorResponse'
         "503":
           description: Корзина или каталог недоступны
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
       security:
@@ -370,8 +410,16 @@ paths:
           description: Такого товара нет
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+        "413":
+          description: Тело запроса больше 1 МБ
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
         "503":
           description: Корзина или каталог недоступны
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
       security:
@@ -409,6 +457,10 @@ paths:
             $ref: '#/definitions/handler.ErrorResponse'
         "503":
           description: Каталог недоступен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
       summary: Получить товары магазина
@@ -496,6 +548,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Получить список заказов
@@ -532,8 +588,16 @@ paths:
           description: Нет токена, он повреждён или просрочен
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+        "413":
+          description: Тело запроса больше 1 МБ
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
       security:
@@ -572,6 +636,10 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
       security:
       - BearerAuth: []
       summary: Получить заказ
@@ -608,6 +676,10 @@ paths:
             $ref: '#/definitions/handler.ErrorResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
       security:
@@ -657,11 +729,20 @@ paths:
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
         "409":
-          description: Недопустимый переход статуса
+          description: Недопустимый переход статуса или заказ одновременно меняет
+            другой запрос
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "413":
+          description: Тело запроса больше 1 МБ
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
         "500":
           description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
       security:
@@ -686,7 +767,7 @@ paths:
           schema:
             $ref: '#/definitions/order.Order'
         "400":
-          description: Корзина пуста
+          description: Корзина пуста или Idempotency-Key длиннее 128 символов
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
         "401":
@@ -700,6 +781,10 @@ paths:
             $ref: '#/definitions/handler.ErrorResponse'
         "503":
           description: Каталог или корзина недоступны
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "504":
+          description: Запрос не уложился в срок
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
       security:

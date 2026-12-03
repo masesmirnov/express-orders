@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"runtime/debug"
@@ -21,12 +22,19 @@ func requestIDMiddleware(next http.Handler) http.Handler {
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status      int
+	wroteHeader bool
 }
 
 func (r *statusRecorder) WriteHeader(status int) {
 	r.status = status
+	r.wroteHeader = true
 	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *statusRecorder) Write(body []byte) (int, error) {
+	r.wroteHeader = true
+	return r.ResponseWriter.Write(body)
 }
 
 func (r *statusRecorder) Unwrap() http.ResponseWriter {
@@ -49,7 +57,7 @@ func requestLoggingMiddleware(logger *slog.Logger) func(http.Handler) http.Handl
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", recorder.status),
-				slog.String("duration", time.Since(start).String()),
+				slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
 				slog.String("request_id", requestid.FromContext(r.Context())),
 			)
 		})
@@ -59,18 +67,26 @@ func requestLoggingMiddleware(logger *slog.Logger) func(http.Handler) http.Handl
 func recoveryMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 			defer func() {
-				if recovered := recover(); recovered != nil {
-					logger.ErrorContext(r.Context(), "panic recovered",
-						slog.Any("panic", recovered),
-						slog.String("stack", string(debug.Stack())),
-						slog.String("request_id", requestid.FromContext(r.Context())),
-					)
+				recovered := recover()
+				if recovered == nil {
+					return
+				}
+				if err, ok := recovered.(error); ok && errors.Is(err, http.ErrAbortHandler) {
+					panic(recovered)
+				}
+				logger.ErrorContext(r.Context(), "panic recovered",
+					slog.Any("panic", recovered),
+					slog.String("stack", string(debug.Stack())),
+					slog.String("request_id", requestid.FromContext(r.Context())),
+				)
+				if !recorder.wroteHeader {
 					writeJSON(w, http.StatusInternalServerError, ErrorResponse{Error: "internal server error", Code: codeInternal})
 				}
 			}()
 
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(recorder, r)
 		})
 	}
 }

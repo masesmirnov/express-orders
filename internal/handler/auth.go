@@ -47,7 +47,9 @@ func (h *common) authenticate(next http.Handler) http.Handler {
 //	@Success		201		{object}	auth.User
 //	@Failure		400		{object}	ErrorResponse	"Некорректный JSON, логин или пароль"
 //	@Failure		409		{object}	ErrorResponse	"Логин уже занят"
+//	@Failure		413		{object}	ErrorResponse	"Тело запроса больше 1 МБ"
 //	@Failure		500		{object}	ErrorResponse
+//	@Failure		504		{object}	ErrorResponse	"Запрос не уложился в срок"
 //	@Router			/api/v1/auth/register [post]
 func (h *ordersHandler) register(w http.ResponseWriter, r *http.Request) {
 	var credentials auth.Credentials
@@ -75,7 +77,9 @@ func (h *ordersHandler) register(w http.ResponseWriter, r *http.Request) {
 //	@Success		200		{object}	auth.Token
 //	@Failure		400		{object}	ErrorResponse	"Некорректный JSON"
 //	@Failure		401		{object}	ErrorResponse	"Неверный логин или пароль"
+//	@Failure		413		{object}	ErrorResponse	"Тело запроса больше 1 МБ"
 //	@Failure		500		{object}	ErrorResponse
+//	@Failure		504		{object}	ErrorResponse	"Запрос не уложился в срок"
 //	@Router			/api/v1/auth/login [post]
 func (h *ordersHandler) login(w http.ResponseWriter, r *http.Request) {
 	var credentials auth.Credentials

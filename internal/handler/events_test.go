@@ -3,7 +3,6 @@ package handler_test
 import (
 	"bufio"
 	"context"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -24,7 +23,8 @@ import (
 func TestGateway_EventFeed(t *testing.T) {
 	t.Parallel()
 
-	server := httptest.NewServer(newGateway(t))
+	gateway, hub := newGateway(t)
+	server := httptest.NewServer(gateway)
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -48,28 +48,38 @@ func TestGateway_EventFeed(t *testing.T) {
 	require.Equal(t, http.StatusOK, stream.StatusCode)
 	assert.Equal(t, "text/event-stream", stream.Header.Get("Content-Type"))
 
-	lines := bufio.NewScanner(stream.Body)
-	received := make(chan string, 1)
-	go func() {
-		for lines.Scan() {
-			if strings.HasPrefix(lines.Text(), "data: ") {
-				received <- strings.TrimPrefix(lines.Text(), "data: ")
-				return
-			}
-		}
-	}()
+	hub.Publish([]byte(`{"type":"order.status_changed","order_id":900001,"version":1}`))
 
-	version := 0
-	require.Eventually(t, func() bool {
-		version++
-		feed.Publish(fmt.Appendf(nil, `{"type":"order.status_changed","order_id":900001,"version":%d}`, version))
-		select {
-		case got := <-received:
-			return assert.Contains(t, got, `"order_id":900001`)
-		default:
-			return false
+	lines := bufio.NewScanner(stream.Body)
+	for lines.Scan() {
+		if got, found := strings.CutPrefix(lines.Text(), "data: "); found {
+			assert.Contains(t, got, `"order_id":900001`)
+			return
 		}
-	}, 3*time.Second, 20*time.Millisecond)
+	}
+	t.Fatalf("the stream ended without an event: %v", lines.Err())
+}
+
+func TestGateway_EventFeedEndsWhenHubCloses(t *testing.T) {
+	t.Parallel()
+
+	gateway, hub := newGateway(t)
+	server := httptest.NewServer(gateway)
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+"/api/v1/events/stream", nil)
+	require.NoError(t, err)
+	request.Header.Set("Authorization", bearer(t, 100, auth.RoleOperator))
+	stream, err := http.DefaultClient.Do(request)
+	require.NoError(t, err)
+	defer func() { _ = stream.Body.Close() }()
+	require.Equal(t, http.StatusOK, stream.StatusCode)
+
+	hub.Close()
+
+	_, err = io.ReadAll(stream.Body)
+	assert.NoError(t, err)
 }
 
 func TestGateway_EventFeedIsOffWithoutBroker(t *testing.T) {
@@ -94,7 +104,7 @@ func TestGateway_EventFeedIsOffWithoutBroker(t *testing.T) {
 func TestGateway_ServesPages(t *testing.T) {
 	t.Parallel()
 
-	gateway := newGateway(t)
+	gateway, _ := newGateway(t)
 
 	page := doAs(t, gateway, "", http.MethodGet, "/", "")
 	require.Equal(t, http.StatusOK, page.Code)

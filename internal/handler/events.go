@@ -3,6 +3,7 @@ package handler
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -10,8 +11,9 @@ import (
 )
 
 const (
-	eventsStreamPath  = "/api/v1/events/stream"
-	heartbeatInterval = 15 * time.Second
+	eventsStreamPath   = "/api/v1/events/stream"
+	heartbeatInterval  = 15 * time.Second
+	streamWriteTimeout = 2 * heartbeatInterval
 )
 
 var errEventsUnavailable = errors.New("event feed is not configured")
@@ -38,9 +40,12 @@ func (h *gatewayHandler) streamEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	events, cancel := h.events.Subscribe()
+	defer cancel()
+
 	stream := http.NewResponseController(w)
-	if err := stream.SetWriteDeadline(time.Time{}); err != nil {
-		h.writeError(w, r, fmt.Errorf("keep the stream open: %w", err))
+	if err := stream.SetWriteDeadline(time.Now().Add(streamWriteTimeout)); err != nil {
+		h.writeError(w, r, fmt.Errorf("limit the stream write time: %w", err))
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -49,12 +54,11 @@ func (h *gatewayHandler) streamEvents(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	_ = stream.Flush()
 
-	events, cancel := h.events.Subscribe()
-	defer cancel()
 	heartbeat := time.NewTicker(heartbeatInterval)
 	defer heartbeat.Stop()
 
 	for {
+		var message string
 		select {
 		case <-r.Context().Done():
 			return
@@ -62,13 +66,15 @@ func (h *gatewayHandler) streamEvents(w http.ResponseWriter, r *http.Request) {
 			if !open {
 				return
 			}
-			if _, err := fmt.Fprintf(w, "data: %s\n\n", payload); err != nil {
-				return
-			}
+			message = fmt.Sprintf("data: %s\n\n", payload)
 		case <-heartbeat.C:
-			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
-				return
-			}
+			message = ": ping\n\n"
+		}
+		if err := stream.SetWriteDeadline(time.Now().Add(streamWriteTimeout)); err != nil {
+			return
+		}
+		if _, err := io.WriteString(w, message); err != nil {
+			return
 		}
 		if err := stream.Flush(); err != nil {
 			return

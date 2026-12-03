@@ -58,8 +58,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
                     },
+                    "413": {
+                        "description": "Тело запроса больше 1 МБ",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
@@ -110,8 +122,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
                     },
+                    "413": {
+                        "description": "Тело запроса больше 1 МБ",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
@@ -151,6 +175,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -176,6 +206,12 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Корзина недоступна",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
@@ -244,8 +280,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
                     },
+                    "413": {
+                        "description": "Тело запроса больше 1 МБ",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
                     "503": {
                         "description": "Корзина или каталог недоступны",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
@@ -298,6 +346,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -346,6 +400,12 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Каталог недоступен",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
@@ -477,6 +537,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
                     }
                 }
             },
@@ -533,8 +599,20 @@ const docTemplate = `{
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
                     },
+                    "413": {
+                        "description": "Тело запроса больше 1 МБ",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
@@ -573,7 +651,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Корзина пуста",
+                        "description": "Корзина пуста или Idempotency-Key длиннее 128 символов",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
@@ -592,6 +670,12 @@ const docTemplate = `{
                     },
                     "503": {
                         "description": "Каталог или корзина недоступны",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
@@ -652,6 +736,12 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
                     }
                 }
             }
@@ -709,6 +799,12 @@ const docTemplate = `{
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
@@ -784,13 +880,25 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "Недопустимый переход статуса",
+                        "description": "Недопустимый переход статуса или заказ одновременно меняет другой запрос",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "413": {
+                        "description": "Тело запроса больше 1 МБ",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
                     },
                     "500": {
                         "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "Запрос не уложился в срок",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
@@ -1014,7 +1122,7 @@ const docTemplate = `{
                 "items": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/order.Item"
+                        "$ref": "#/definitions/order.NewItem"
                     }
                 }
             }
@@ -1033,6 +1141,23 @@ const docTemplate = `{
                 "product_id": {
                     "type": "integer",
                     "example": 42
+                },
+                "quantity": {
+                    "type": "integer",
+                    "example": 1
+                }
+            }
+        },
+        "order.NewItem": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "example": "Keyboard"
+                },
+                "price": {
+                    "type": "integer",
+                    "example": 500000
                 },
                 "quantity": {
                     "type": "integer",

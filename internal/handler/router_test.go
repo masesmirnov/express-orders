@@ -46,7 +46,7 @@ func bearer(t *testing.T, userID int64, role auth.Role) string {
 	return "Bearer " + token.AccessToken
 }
 
-func routerWith(orders handler.OrderService, pinger handler.Pinger, logger *slog.Logger, timeout time.Duration) http.Handler {
+func routerWith(orders *service.OrderService, pinger handler.Pinger, logger *slog.Logger, timeout time.Duration) http.Handler {
 	return handler.NewRouter(handler.Dependencies{
 		Orders:         orders,
 		Auth:           auth.NewService(memory.NewUserRepository(), tokens),
@@ -135,6 +135,7 @@ func TestCreateOrder(t *testing.T) {
 		{name: "broken JSON", body: `{"items":`, wantStatus: http.StatusBadRequest, wantCode: "INVALID_JSON"},
 		{name: "wrong field type", body: `{"items":"keyboard"}`, wantStatus: http.StatusBadRequest, wantCode: "INVALID_JSON"},
 		{name: "empty body", body: ``, wantStatus: http.StatusBadRequest, wantCode: "INVALID_JSON"},
+		{name: "data after the object", body: validOrder + `{}`, wantStatus: http.StatusBadRequest, wantCode: "INVALID_JSON"},
 		{name: "no items", body: `{"items":[]}`, wantStatus: http.StatusBadRequest, wantCode: "VALIDATION_ERROR"},
 		{
 			name:       "empty name",
@@ -170,6 +171,7 @@ func TestCreateOrder(t *testing.T) {
 				return
 			}
 
+			assert.Equal(t, "/api/v1/orders/1", response.Header().Get("Location"))
 			got := decode[order.Order](t, response)
 			assert.Equal(t, int64(1), got.ID)
 			assert.Len(t, got.Items, 2)
@@ -253,7 +255,7 @@ func TestRequestTimeout(t *testing.T) {
 	t.Parallel()
 
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	router := routerWith(failingService{wait: true}, storage{}, logger, 10*time.Millisecond)
+	router := routerWith(service.NewOrderService(brokenRepository{wait: true}, nil), storage{}, logger, 10*time.Millisecond)
 
 	response := do(t, router, http.MethodGet, "/api/v1/orders", "")
 
@@ -405,33 +407,37 @@ func TestOrderHistory(t *testing.T) {
 	assert.Equal(t, "ORDER_NOT_FOUND", decode[handler.ErrorResponse](t, missing).Code)
 }
 
-type failingService struct {
-	handler.OrderService
+type brokenRepository struct {
+	order.Repository
 	err   error
 	panic bool
 	wait  bool
 }
 
-func (s failingService) List(ctx context.Context, _ order.Actor, _ order.ListFilter) ([]order.Order, error) {
-	if s.panic {
+func (r brokenRepository) List(ctx context.Context, _ order.ListFilter) ([]order.Order, error) {
+	if r.panic {
 		panic("storage exploded")
 	}
-	if s.wait {
+	if r.wait {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	return nil, s.err
+	return nil, r.err
+}
+
+func (r brokenRepository) Create(context.Context, order.Order) (order.Order, error) {
+	return order.Order{}, r.err
 }
 
 func TestInternalErrorsAreNotExposed(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		service failingService
+		name       string
+		repository brokenRepository
 	}{
-		{name: "unexpected error", service: failingService{err: errors.New("pq: password authentication failed")}},
-		{name: "panic", service: failingService{panic: true}},
+		{name: "unexpected error", repository: brokenRepository{err: errors.New("pq: password authentication failed")}},
+		{name: "panic", repository: brokenRepository{panic: true}},
 	}
 
 	for _, tt := range tests {
@@ -439,7 +445,7 @@ func TestInternalErrorsAreNotExposed(t *testing.T) {
 			t.Parallel()
 
 			var logs bytes.Buffer
-			router := routerWith(tt.service, storage{}, slog.New(slog.NewJSONHandler(&logs, nil)), time.Second)
+			router := routerWith(service.NewOrderService(tt.repository, nil), storage{}, slog.New(slog.NewJSONHandler(&logs, nil)), time.Second)
 
 			response := do(t, router, http.MethodGet, "/api/v1/orders", "")
 
@@ -475,7 +481,7 @@ func TestRequestLog(t *testing.T) {
 	assert.Equal(t, http.MethodGet, entry["method"])
 	assert.Equal(t, "/api/v1/orders/42", entry["path"])
 	assert.EqualValues(t, http.StatusNotFound, entry["status"])
-	assert.NotEmpty(t, entry["duration"])
+	assert.IsType(t, float64(0), entry["duration_ms"])
 	assert.Equal(t, "test-request-id", entry["request_id"])
 }
 
@@ -647,4 +653,45 @@ func TestCreateOrder_IdempotencyKey(t *testing.T) {
 	tooLong := send(strings.Repeat("k", 129))
 	require.Equal(t, http.StatusBadRequest, tooLong.Code)
 	assert.Equal(t, "VALIDATION_ERROR", decode[handler.ErrorResponse](t, tooLong).Code)
+}
+
+func TestRequestCancelledByClient(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	router := routerWith(service.NewOrderService(brokenRepository{wait: true}, nil), storage{}, slog.New(slog.NewJSONHandler(&logs, nil)), time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/orders", nil)
+	request.Header.Set("Authorization", bearer(t, 100, auth.RoleOperator))
+	response := httptest.NewRecorder()
+
+	router.ServeHTTP(response, request)
+
+	require.Equal(t, 499, response.Code)
+	assert.Equal(t, "REQUEST_CANCELLED", decode[handler.ErrorResponse](t, response).Code)
+	assert.Contains(t, logs.String(), `"level":"INFO","msg":"request cancelled by client"`)
+	assert.NotContains(t, logs.String(), `"level":"ERROR"`)
+}
+
+func TestBodyAboveLimitIsRejected(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	router := routerWith(service.NewOrderService(brokenRepository{err: errors.New("repository must not be called")}, nil), storage{}, logger, time.Second)
+	body := `{"items":[{"name":"` + strings.Repeat("a", 1<<20) + `","quantity":1,"price":100}]}`
+
+	response := do(t, router, http.MethodPost, "/api/v1/orders", body)
+
+	require.Equal(t, http.StatusRequestEntityTooLarge, response.Code)
+	assert.Equal(t, "PAYLOAD_TOO_LARGE", decode[handler.ErrorResponse](t, response).Code)
+}
+
+func TestCheckoutWithoutCatalogAndCart(t *testing.T) {
+	t.Parallel()
+
+	response := do(t, newRouter(), http.MethodPost, "/api/v1/orders/checkout", "")
+
+	require.Equal(t, http.StatusServiceUnavailable, response.Code)
+	assert.Equal(t, "CHECKOUT_UNAVAILABLE", decode[handler.ErrorResponse](t, response).Code)
 }

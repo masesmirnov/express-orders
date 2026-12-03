@@ -40,7 +40,7 @@ func TestGateway_OneTraceCoversServicesAndOutbox(t *testing.T) {
 	t.Parallel()
 
 	const traceID = "7a1e0c1e5f0c3a528d6f4c1e9d0b6c1f"
-	gateway := newGateway(t)
+	gateway, _ := newGateway(t)
 	traced := func(authorization, method, path, body string) int {
 		request := httptest.NewRequest(method, path, strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")

@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+const timeoutReserve = 5 * time.Second
+
 type Config struct {
 	Address         string
 	RequestTimeout  time.Duration
@@ -18,17 +20,19 @@ type Config struct {
 }
 
 // Run serves handler until ctx is cancelled, then stops accepting connections
-// and waits for active requests within the shutdown timeout. OnShutdown, when
-// set, is called as the shutdown starts: it must end the requests that would
-// otherwise stay open for as long as the client listens.
+// and waits for active requests within the shutdown timeout. Requests still
+// running after the timeout are interrupted and Run returns an error.
+// OnShutdown, when set, is called as the shutdown starts: it must end the
+// requests that would otherwise stay open for as long as the client listens.
 func Run(ctx context.Context, handler http.Handler, cfg Config, logger *slog.Logger) error {
 	server := &http.Server{
 		Addr:              cfg.Address,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      cfg.RequestTimeout + 5*time.Second,
+		ReadTimeout:       cfg.RequestTimeout + timeoutReserve,
+		WriteTimeout:      cfg.RequestTimeout + timeoutReserve,
 		IdleTimeout:       60 * time.Second,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelWarn),
 	}
 
 	if cfg.OnShutdown != nil {
@@ -52,6 +56,7 @@ func Run(ctx context.Context, handler http.Handler, cfg Config, logger *slog.Log
 	defer cancel()
 
 	if err := server.Shutdown(shutdownCtx); err != nil {
+		_ = server.Close()
 		return fmt.Errorf("shutdown HTTP server: %w", err)
 	}
 	if err := <-serverErr; !errors.Is(err, http.ErrServerClosed) {
@@ -66,12 +71,12 @@ type ReadyEndpoint string
 
 // LocalReady points at the /ready route of the service listening on address
 // on this host. It backs the container healthcheck.
-func LocalReady(address string) ReadyEndpoint {
+func LocalReady(address string) (ReadyEndpoint, error) {
 	_, port, err := net.SplitHostPort(address)
 	if err != nil {
-		port = "8080"
+		return "", fmt.Errorf("parse address: %w", err)
 	}
-	return ReadyEndpoint("http://127.0.0.1:" + port + "/ready")
+	return ReadyEndpoint("http://127.0.0.1:" + port + "/ready"), nil
 }
 
 func (e ReadyEndpoint) Ping(ctx context.Context) error {

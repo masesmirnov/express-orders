@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
@@ -16,12 +15,15 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/masesmirnov/express-orders/internal/auth"
+	"github.com/masesmirnov/express-orders/internal/cart"
 	"github.com/masesmirnov/express-orders/internal/catalog"
 	"github.com/masesmirnov/express-orders/internal/events"
 	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/order"
 	"github.com/masesmirnov/express-orders/internal/requestid"
 )
+
+const proxyIdleConnsPerHost = 100
 
 var errProductNotFound = errors.New("product not found")
 
@@ -91,8 +93,8 @@ func NewGatewayRouter(deps GatewayDependencies) http.Handler {
 			r.Delete("/api/v1/cart/items/{product_id}", h.removeCartItem)
 		})
 	})
-	router.NotFound(deps.Orders.ServeHTTP)
-	router.MethodNotAllowed(deps.Orders.ServeHTTP)
+	router.NotFound(timeoutMiddleware(deps.RequestTimeout)(deps.Orders).ServeHTTP)
+	router.MethodNotAllowed(h.methodNotAllowed)
 
 	return router
 }
@@ -100,8 +102,11 @@ func NewGatewayRouter(deps GatewayDependencies) http.Handler {
 // NewOrdersProxy forwards requests to the order service and keeps the request
 // id and the trace.
 func NewOrdersProxy(target *url.URL, logger *slog.Logger) http.Handler {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConnsPerHost = proxyIdleConnsPerHost
+
 	return &httputil.ReverseProxy{
-		Transport: otelhttp.NewTransport(http.DefaultTransport),
+		Transport: otelhttp.NewTransport(transport),
 		Rewrite: func(request *httputil.ProxyRequest) {
 			request.SetURL(target)
 			request.SetXForwarded()
@@ -119,7 +124,7 @@ func NewOrdersProxy(target *url.URL, logger *slog.Logger) http.Handler {
 			switch {
 			case errors.Is(err, context.Canceled):
 				logger.InfoContext(r.Context(), "request cancelled by client", attrs...)
-				writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: "request was cancelled", Code: codeRequestCancelled})
+				writeJSON(w, statusClientClosedRequest, ErrorResponse{Error: "request was cancelled", Code: codeRequestCancelled})
 			case errors.Is(err, context.DeadlineExceeded):
 				logger.WarnContext(r.Context(), "order service did not answer in time", attrs...)
 				writeJSON(w, http.StatusGatewayTimeout, ErrorResponse{Error: "request took too long", Code: codeTimeout})
@@ -167,17 +172,12 @@ type cartQuantityRequest struct {
 //	@Success		200		{array}		productResponse
 //	@Failure		400		{object}	ErrorResponse	"Некорректные параметры списка"
 //	@Failure		503		{object}	ErrorResponse	"Каталог недоступен"
+//	@Failure		504		{object}	ErrorResponse	"Запрос не уложился в срок"
 //	@Router			/api/v1/catalog/products [get]
 func (h *gatewayHandler) listProducts(w http.ResponseWriter, r *http.Request) {
-	query := r.URL.Query()
-	limit, err := positiveInt(query.Get("limit"), 1)
-	if err != nil || limit > catalog.MaxListLimit {
-		h.writeError(w, r, fmt.Errorf("%w: limit must be between 1 and %d", order.ErrInvalidFilter, catalog.MaxListLimit))
-		return
-	}
-	offset, err := positiveInt(query.Get("offset"), 0)
+	limit, offset, err := pageFromQuery(r, catalog.MaxListLimit)
 	if err != nil {
-		h.writeError(w, r, fmt.Errorf("%w: offset must not be negative", order.ErrInvalidFilter))
+		h.writeError(w, r, err)
 		return
 	}
 
@@ -203,6 +203,7 @@ func (h *gatewayHandler) listProducts(w http.ResponseWriter, r *http.Request) {
 //	@Success	200	{object}	cartResponse
 //	@Failure	401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Failure	503	{object}	ErrorResponse	"Корзина или каталог недоступны"
+//	@Failure	504	{object}	ErrorResponse	"Запрос не уложился в срок"
 //	@Router		/api/v1/cart [get]
 func (h *gatewayHandler) getCart(w http.ResponseWriter, r *http.Request) {
 	items, err := h.cart.Items(r.Context(), actorFrom(r.Context()).UserID)
@@ -227,7 +228,9 @@ func (h *gatewayHandler) getCart(w http.ResponseWriter, r *http.Request) {
 //	@Failure		400			{object}	ErrorResponse	"Некорректный JSON, идентификатор или количество"
 //	@Failure		401			{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Failure		404			{object}	ErrorResponse	"Такого товара нет"
+//	@Failure		413			{object}	ErrorResponse	"Тело запроса больше 1 МБ"
 //	@Failure		503			{object}	ErrorResponse	"Корзина или каталог недоступны"
+//	@Failure		504			{object}	ErrorResponse	"Запрос не уложился в срок"
 //	@Router			/api/v1/cart/items/{product_id} [put]
 func (h *gatewayHandler) setCartItem(w http.ResponseWriter, r *http.Request) {
 	productID, err := productID(r)
@@ -242,6 +245,10 @@ func (h *gatewayHandler) setCartItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if input.Quantity < 0 || input.Quantity > cart.MaxQuantity {
+		h.writeError(w, r, errInvalidQuantity)
+		return
+	}
 	if input.Quantity > 0 {
 		products, err := h.catalog.Get(r.Context(), []int64{productID})
 		if err != nil {
@@ -273,6 +280,7 @@ func (h *gatewayHandler) setCartItem(w http.ResponseWriter, r *http.Request) {
 //	@Failure	400			{object}	ErrorResponse	"Некорректный идентификатор"
 //	@Failure	401			{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Failure	503			{object}	ErrorResponse	"Корзина или каталог недоступны"
+//	@Failure	504			{object}	ErrorResponse	"Запрос не уложился в срок"
 //	@Router		/api/v1/cart/items/{product_id} [delete]
 func (h *gatewayHandler) removeCartItem(w http.ResponseWriter, r *http.Request) {
 	productID, err := productID(r)
@@ -297,6 +305,7 @@ func (h *gatewayHandler) removeCartItem(w http.ResponseWriter, r *http.Request) 
 //	@Success	204
 //	@Failure	401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Failure	503	{object}	ErrorResponse	"Корзина недоступна"
+//	@Failure	504	{object}	ErrorResponse	"Запрос не уложился в срок"
 //	@Router		/api/v1/cart [delete]
 func (h *gatewayHandler) clearCart(w http.ResponseWriter, r *http.Request) {
 	if err := h.cart.Clear(r.Context(), actorFrom(r.Context()).UserID); err != nil {

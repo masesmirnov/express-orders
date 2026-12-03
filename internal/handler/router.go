@@ -11,26 +11,17 @@ import (
 	httpSwagger "github.com/swaggo/http-swagger/v2"
 
 	"github.com/masesmirnov/express-orders/internal/auth"
-	"github.com/masesmirnov/express-orders/internal/order"
+	"github.com/masesmirnov/express-orders/internal/service"
 )
 
 const readinessTimeout = 2 * time.Second
-
-type OrderService interface {
-	Create(ctx context.Context, actor order.Actor, input order.CreateOrderInput) (order.Order, error)
-	Checkout(ctx context.Context, actor order.Actor, idempotencyKey string) (order.Order, error)
-	GetByID(ctx context.Context, actor order.Actor, id int64) (order.Order, error)
-	List(ctx context.Context, actor order.Actor, filter order.ListFilter) ([]order.Order, error)
-	UpdateStatus(ctx context.Context, actor order.Actor, id int64, status order.Status) (order.Order, error)
-	History(ctx context.Context, actor order.Actor, id int64) ([]order.StatusChange, error)
-}
 
 type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
 type Dependencies struct {
-	Orders         OrderService
+	Orders         *service.OrderService
 	Auth           *auth.Service
 	Tokens         *auth.TokenManager
 	Storage        Pinger
@@ -47,7 +38,7 @@ type common struct {
 
 type ordersHandler struct {
 	common
-	orders OrderService
+	orders *service.OrderService
 	auth   *auth.Service
 }
 
@@ -128,6 +119,6 @@ func (h *ordersHandler) notFound(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusNotFound, ErrorResponse{Error: "route not found", Code: codeRouteNotFound})
 }
 
-func (h *ordersHandler) methodNotAllowed(w http.ResponseWriter, _ *http.Request) {
+func (h *common) methodNotAllowed(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusMethodNotAllowed, ErrorResponse{Error: "method is not allowed for this route", Code: codeMethodNotAllowed})
 }

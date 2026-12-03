@@ -2,6 +2,8 @@ package handler_test
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -50,9 +52,7 @@ type productView struct {
 	Stock int32 `json:"stock"`
 }
 
-var feed = events.NewHub()
-
-func newGateway(t *testing.T) http.Handler {
+func newGateway(t *testing.T) (http.Handler, *events.Hub) {
 	t.Helper()
 
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
@@ -122,13 +122,14 @@ func newGateway(t *testing.T) http.Handler {
 	ordersURL, err := url.Parse(orders.URL)
 	require.NoError(t, err)
 
-	return handler.NewGatewayRouter(handler.GatewayDependencies{
+	hub := events.NewHub()
+	gateway := handler.NewGatewayRouter(handler.GatewayDependencies{
 		Catalog: catalogClient,
 		Cart:    cartClient,
 		Tokens:  tokens,
 		Orders:  handler.NewOrdersProxy(ordersURL, logger),
 		Pages:   web.Handler(),
-		Events:  feed,
+		Events:  hub,
 		Backends: handler.Pingers{
 			grpcclient.NewHealth(connection, catalogv1.CatalogService_ServiceDesc.ServiceName),
 			grpcclient.NewHealth(connection, cartv1.CartService_ServiceDesc.ServiceName),
@@ -138,26 +139,41 @@ func newGateway(t *testing.T) http.Handler {
 		Metrics:        prometheus.NewRegistry(),
 		RequestTimeout: time.Second,
 	})
+	return gateway, hub
 }
 
-func stockOf(t *testing.T, gateway http.Handler, productID int64) int32 {
-	t.Helper()
+func gatewayWith(orders http.Handler, backends handler.Pinger, timeout time.Duration) http.Handler {
+	return handler.NewGatewayRouter(handler.GatewayDependencies{
+		Tokens:         tokens,
+		Orders:         orders,
+		Pages:          web.Handler(),
+		Backends:       backends,
+		Logger:         slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		Metrics:        prometheus.NewRegistry(),
+		RequestTimeout: timeout,
+	})
+}
 
-	response := doAs(t, gateway, "", http.MethodGet, "/api/v1/catalog/products", "")
+func stockOf(t require.TestingT, gateway http.Handler, productID int64) int32 {
+	response := httptest.NewRecorder()
+	gateway.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/catalog/products", nil))
 	require.Equal(t, http.StatusOK, response.Code)
-	for _, product := range decode[[]productView](t, response) {
+
+	var products []productView
+	require.NoError(t, json.NewDecoder(response.Body).Decode(&products))
+	for _, product := range products {
 		if product.ID == productID {
 			return product.Stock
 		}
 	}
-	t.Fatalf("product %d is not in the catalog", productID)
+	require.Failf(t, "product is not in the catalog", "product id %d", productID)
 	return 0
 }
 
 func TestGateway_Catalog(t *testing.T) {
 	t.Parallel()
 
-	gateway := newGateway(t)
+	gateway, _ := newGateway(t)
 
 	tests := []struct {
 		name       string
@@ -169,6 +185,7 @@ func TestGateway_Catalog(t *testing.T) {
 		{name: "one product per page", query: "?limit=1&offset=1", wantStatus: http.StatusOK, wantCount: 1},
 		{name: "bad limit", query: "?limit=0", wantStatus: http.StatusBadRequest},
 		{name: "limit above maximum", query: "?limit=500", wantStatus: http.StatusBadRequest},
+		{name: "offset above int32", query: "?offset=2147483648", wantStatus: http.StatusBadRequest},
 		{name: "sorting belongs to orders and is ignored here", query: "?sort=anything", wantStatus: http.StatusOK, wantCount: 2},
 	}
 
@@ -189,7 +206,7 @@ func TestGateway_Catalog(t *testing.T) {
 func TestGateway_Cart(t *testing.T) {
 	t.Parallel()
 
-	gateway := newGateway(t)
+	gateway, _ := newGateway(t)
 	anna := bearer(t, 1, auth.RoleCustomer)
 
 	require.Equal(t, http.StatusUnauthorized, doAs(t, gateway, "", http.MethodGet, "/api/v1/cart", "").Code)
@@ -218,6 +235,8 @@ func TestGateway_Cart(t *testing.T) {
 		{name: "unknown product", method: http.MethodPut, path: "/api/v1/cart/items/99", body: `{"quantity":1}`, wantStatus: http.StatusNotFound, wantCode: "PRODUCT_NOT_FOUND"},
 		{name: "quantity above maximum", method: http.MethodPut, path: "/api/v1/cart/items/1", body: `{"quantity":100}`, wantStatus: http.StatusBadRequest, wantCode: "VALIDATION_ERROR"},
 		{name: "negative quantity", method: http.MethodPut, path: "/api/v1/cart/items/1", body: `{"quantity":-1}`, wantStatus: http.StatusBadRequest, wantCode: "VALIDATION_ERROR"},
+		{name: "quantity above int32", method: http.MethodPut, path: "/api/v1/cart/items/1", body: `{"quantity":4294967297}`, wantStatus: http.StatusBadRequest, wantCode: "VALIDATION_ERROR"},
+		{name: "negative quantity of an unknown product", method: http.MethodPut, path: "/api/v1/cart/items/99", body: `{"quantity":-4294967295}`, wantStatus: http.StatusBadRequest, wantCode: "VALIDATION_ERROR"},
 		{name: "bad product id", method: http.MethodPut, path: "/api/v1/cart/items/milk", body: `{"quantity":1}`, wantStatus: http.StatusBadRequest, wantCode: "INVALID_ID"},
 		{name: "broken JSON", method: http.MethodPut, path: "/api/v1/cart/items/1", body: `{"quantity":`, wantStatus: http.StatusBadRequest, wantCode: "INVALID_JSON"},
 	}
@@ -240,7 +259,7 @@ func TestGateway_Cart(t *testing.T) {
 func TestGateway_CheckoutReservesStock(t *testing.T) {
 	t.Parallel()
 
-	gateway := newGateway(t)
+	gateway, _ := newGateway(t)
 	anna := bearer(t, 1, auth.RoleCustomer)
 	operator := bearer(t, 100, auth.RoleOperator)
 
@@ -253,6 +272,7 @@ func TestGateway_CheckoutReservesStock(t *testing.T) {
 
 	placed := doAs(t, gateway, anna, http.MethodPost, "/api/v1/orders/checkout", "")
 	require.Equal(t, http.StatusCreated, placed.Code)
+	assert.Equal(t, "/api/v1/orders/1", placed.Header().Get("Location"))
 	created := decode[order.Order](t, placed)
 	assert.Equal(t, int64(4*8990+12990), created.TotalPrice)
 	require.Len(t, created.Items, 2)
@@ -272,15 +292,15 @@ func TestGateway_CheckoutReservesStock(t *testing.T) {
 	cancelled := doAs(t, gateway, operator, http.MethodPatch, "/api/v1/orders/1/status", `{"status":"cancelled"}`)
 	require.Equal(t, http.StatusOK, cancelled.Code)
 	assert.EventuallyWithT(t, func(c *assert.CollectT) {
-		assert.Equal(c, int32(10), stockOf(t, gateway, 1))
-		assert.Equal(c, int32(3), stockOf(t, gateway, 2))
+		assert.Equal(c, int32(10), stockOf(c, gateway, 1))
+		assert.Equal(c, int32(3), stockOf(c, gateway, 2))
 	}, time.Second, 10*time.Millisecond)
 }
 
 func TestGateway_ProxiesToOrders(t *testing.T) {
 	t.Parallel()
 
-	gateway := newGateway(t)
+	gateway, _ := newGateway(t)
 
 	registered := doAs(t, gateway, "", http.MethodPost, "/api/v1/auth/register", `{"login":"anna","password":"correct-horse"}`)
 	require.Equal(t, http.StatusCreated, registered.Code)
@@ -295,4 +315,123 @@ func TestGateway_ProxiesToOrders(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, doAs(t, gateway, "", http.MethodGet, "/api/v1/orders", "").Code)
 	require.Equal(t, http.StatusOK, doAs(t, gateway, "", http.MethodGet, "/ready", "").Code)
 	require.Equal(t, http.StatusOK, doAs(t, gateway, "", http.MethodGet, "/health", "").Code)
+}
+
+func TestGateway_OrdersProxyErrors(t *testing.T) {
+	t.Parallel()
+
+	released := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-released:
+		}
+	}))
+	t.Cleanup(slow.Close)
+	t.Cleanup(func() { close(released) })
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+
+	tests := []struct {
+		name       string
+		target     string
+		wantStatus int
+		wantCode   string
+	}{
+		{name: "order service is too slow", target: slow.URL, wantStatus: http.StatusGatewayTimeout, wantCode: "TIMEOUT"},
+		{name: "order service is down", target: down.URL, wantStatus: http.StatusServiceUnavailable, wantCode: "SERVICE_UNAVAILABLE"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			target, err := url.Parse(tt.target)
+			require.NoError(t, err)
+			logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+			gateway := gatewayWith(handler.NewOrdersProxy(target, logger), storage{}, 50*time.Millisecond)
+
+			response := doAs(t, gateway, "", http.MethodGet, "/api/v1/orders", "")
+
+			require.Equal(t, tt.wantStatus, response.Code)
+			assert.Equal(t, tt.wantCode, decode[handler.ErrorResponse](t, response).Code)
+		})
+	}
+}
+
+func TestGateway_Ready(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		backends   handler.Pingers
+		wantStatus int
+		wantBody   string
+	}{
+		{name: "all backends answer", backends: handler.Pingers{storage{}, storage{}}, wantStatus: http.StatusOK, wantBody: `{"status":"ready"}`},
+		{
+			name:       "one backend is down",
+			backends:   handler.Pingers{storage{}, storage{err: errors.New("connection refused")}},
+			wantStatus: http.StatusServiceUnavailable,
+			wantBody:   `{"error":"service is not ready","code":"NOT_READY"}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			gateway := gatewayWith(http.NotFoundHandler(), tt.backends, time.Second)
+
+			response := doAs(t, gateway, "", http.MethodGet, "/ready", "")
+
+			require.Equal(t, tt.wantStatus, response.Code)
+			assert.JSONEq(t, tt.wantBody, response.Body.String())
+		})
+	}
+}
+
+func TestGateway_WrongMethodOnGatewayRoute(t *testing.T) {
+	t.Parallel()
+
+	orders := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("the request reached the order service")
+	})
+	gateway := gatewayWith(orders, storage{}, time.Second)
+
+	response := doAs(t, gateway, bearer(t, 1, auth.RoleCustomer), http.MethodPost, "/api/v1/cart", "")
+
+	require.Equal(t, http.StatusMethodNotAllowed, response.Code)
+	assert.Equal(t, "METHOD_NOT_ALLOWED", decode[handler.ErrorResponse](t, response).Code)
+}
+
+func TestGateway_AbortedProxyIsNotTurnedIntoError(t *testing.T) {
+	t.Parallel()
+
+	orders := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic(http.ErrAbortHandler)
+	})
+	gateway := gatewayWith(orders, storage{}, time.Second)
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/orders", nil)
+	response := httptest.NewRecorder()
+
+	serve := func() { gateway.ServeHTTP(response, request) }
+
+	assert.PanicsWithValue(t, http.ErrAbortHandler, serve)
+	assert.Empty(t, response.Body.String())
+}
+
+func TestGateway_PanicAfterResponseStarted(t *testing.T) {
+	t.Parallel()
+
+	orders := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		panic("connection to the order service broke")
+	})
+	gateway := gatewayWith(orders, storage{}, time.Second)
+
+	response := doAs(t, gateway, "", http.MethodGet, "/api/v1/orders", "")
+
+	assert.Equal(t, http.StatusAccepted, response.Code)
+	assert.Empty(t, response.Body.String())
 }
