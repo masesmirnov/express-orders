@@ -1,0 +1,56 @@
+groups:
+  - name: express-orders
+    rules:
+      - alert: GatewayServerErrors
+        expr: |
+          sum(rate(http_requests_total{job="gateway",status=~"5..",route!~"/health|/ready|/|/assets/.*|/api/v1/events/stream"}[1m]))
+            / sum(rate(http_requests_total{job="gateway",route!~"/health|/ready|/|/assets/.*|/api/v1/events/stream"}[1m]))
+            > 0.01
+        for: 5m
+        annotations:
+          summary: Шлюз отвечает 5xx
+          description: "{{ $value | humanizePercentage }} ответов шлюза с кодом 5xx. Смотреть «Ответы шлюза по классам» и «Время ответа сервисов» на дашборде, ошибки в логах по trace_id."
+
+      - alert: GatewaySlowResponses
+        expr: |
+          histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{job="gateway",route!~"/health|/ready|/|/assets/.*|/api/v1/events/stream"}[1m])))
+            > 0.5
+        for: 5m
+        annotations:
+          summary: Шлюз отвечает медленно
+          description: "p99 времени ответа шлюза {{ $value | humanizeDuration }}. Смотреть «Время ответа сервисов, p99» и пулы соединений на дашборде, долгие запросы в Jaeger."
+
+      - alert: OutboxDeliveryLag
+        expr: max by (kind) (outbox_oldest_due_message_age_seconds) > 60
+        for: 1m
+        annotations:
+          summary: Outbox не успевает доставлять {{ $labels.kind }}
+          description: "Самое старое сообщение {{ $labels.kind }} ждёт {{ $value | humanizeDuration }}. Смотреть «Доставка сообщений» и «Очередь outbox» на дашборде и логи обработчика outbox в сервисе заказов."
+
+      - alert: OutboxMessagesRetrying
+        expr: max by (kind) (outbox_messages{state="retrying"}) > 0
+        for: 10m
+        annotations:
+          summary: Сообщения {{ $labels.kind }} не доставляются
+          description: "{{ $value }} сообщений {{ $labels.kind }} повторяются после сбоя дольше 10 минут. Причина в логах сервиса заказов: outbox message was not delivered."
+
+      - alert: OutboxMessageStuck
+        expr: max by (kind) (outbox_max_attempts) > 5
+        for: 1m
+        annotations:
+          summary: Сообщение {{ $labels.kind }} застряло
+          description: "У сообщения {{ $labels.kind }} уже {{ $value }} попыток доставки. Ошибка в логах сервиса заказов: outbox message was not delivered, трасса по trace_id."
+
+      - alert: DatabasePoolWaits
+        expr: rate(db_pool_acquire_wait_seconds_total[1m]) > 0.1
+        for: 5m
+        annotations:
+          summary: Запросы {{ $labels.job }} ждут соединение с базой
+          description: "В среднем {{ $value | humanize }} запросов {{ $labels.instance }} в каждый момент ждут свободное соединение. Пул мал для нагрузки или запросы держат соединения долго: смотреть «Занятые соединения с базой» и DB_MAX_CONNS."
+
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        annotations:
+          summary: "{{ $labels.job }} не отвечает на опрос"
+          description: "Prometheus не может забрать метрики с {{ $labels.instance }}. Смотреть, запущен ли сервис, и его логи."
