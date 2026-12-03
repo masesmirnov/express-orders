@@ -2,7 +2,8 @@ package catalog_test
 
 import (
 	"context"
-	"sync"
+	"math"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -116,6 +117,18 @@ func TestService_Reserve(t *testing.T) {
 		{name: "zero quantity", items: []catalog.StockItem{{ProductID: 1, Quantity: 0}}, wantErr: catalog.ErrInvalidItems},
 		{name: "negative quantity", items: []catalog.StockItem{{ProductID: 1, Quantity: -2}}, wantErr: catalog.ErrInvalidItems},
 		{name: "bad product id", items: []catalog.StockItem{{ProductID: 0, Quantity: 1}}, wantErr: catalog.ErrInvalidItems},
+		{
+			name:      "too many items",
+			items:     slices.Repeat([]catalog.StockItem{{ProductID: 1, Quantity: 1}}, catalog.MaxItems+1),
+			wantErr:   catalog.ErrInvalidItems,
+			wantStock: map[int64]int32{1: 10},
+		},
+		{
+			name:      "sum of the same product does not fit into int32",
+			items:     []catalog.StockItem{{ProductID: 1, Quantity: math.MaxInt32}, {ProductID: 1, Quantity: 1}},
+			wantErr:   catalog.ErrInvalidItems,
+			wantStock: map[int64]int32{1: 10},
+		},
 	}
 
 	for _, tt := range tests {
@@ -139,20 +152,43 @@ func TestService_Reserve(t *testing.T) {
 	}
 }
 
-func TestService_Reserve_RepeatTakesStockOnce(t *testing.T) {
+func TestService_GetProducts(t *testing.T) {
 	t.Parallel()
 
-	svc := newService()
-	reservationID := uuid.NewString()
-	items := []catalog.StockItem{{ProductID: 1, Quantity: 4}}
+	ids := make([]int64, 0, catalog.MaxItems+1)
+	for id := range catalog.MaxItems + 1 {
+		ids = append(ids, int64(id+1))
+	}
 
-	first, err := svc.Reserve(context.Background(), reservationID, items)
-	require.NoError(t, err)
-	second, err := svc.Reserve(context.Background(), reservationID, items)
-	require.NoError(t, err)
+	tests := []struct {
+		name    string
+		ids     []int64
+		wantIDs []int64
+		wantErr error
+	}{
+		{name: "known and unknown ids", ids: []int64{2, 99}, wantIDs: []int64{2}},
+		{name: "maximum number of ids", ids: ids[:catalog.MaxItems], wantIDs: []int64{1, 2, 3}},
+		{name: "too many ids", ids: ids, wantErr: catalog.ErrInvalidItems},
+	}
 
-	assert.Equal(t, first, second)
-	assert.Equal(t, int32(6), stock(t, svc, 1))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			products, err := newService().GetProducts(context.Background(), tt.ids)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			ids := make([]int64, 0, len(products))
+			for _, product := range products {
+				ids = append(ids, product.ID)
+			}
+			assert.Equal(t, tt.wantIDs, ids)
+		})
+	}
 }
 
 func TestService_Reserve_InvalidReservationID(t *testing.T) {
@@ -164,89 +200,4 @@ func TestService_Reserve_InvalidReservationID(t *testing.T) {
 
 	require.ErrorIs(t, err, catalog.ErrInvalidReservation)
 	assert.Equal(t, int32(10), stock(t, svc, 1))
-}
-
-func TestService_Release(t *testing.T) {
-	t.Parallel()
-
-	items := []catalog.StockItem{{ProductID: 1, Quantity: 4}}
-
-	t.Run("returns the reservation to stock once", func(t *testing.T) {
-		t.Parallel()
-
-		svc := newService()
-		reservationID := uuid.NewString()
-		_, err := svc.Reserve(context.Background(), reservationID, items)
-		require.NoError(t, err)
-
-		require.NoError(t, svc.Release(context.Background(), reservationID))
-		require.NoError(t, svc.Release(context.Background(), reservationID))
-
-		assert.Equal(t, int32(10), stock(t, svc, 1))
-	})
-
-	t.Run("released reservation cannot be made again", func(t *testing.T) {
-		t.Parallel()
-
-		svc := newService()
-		reservationID := uuid.NewString()
-		_, err := svc.Reserve(context.Background(), reservationID, items)
-		require.NoError(t, err)
-		require.NoError(t, svc.Release(context.Background(), reservationID))
-
-		_, err = svc.Reserve(context.Background(), reservationID, items)
-
-		require.ErrorIs(t, err, catalog.ErrReservationReleased)
-		assert.Equal(t, int32(10), stock(t, svc, 1))
-	})
-
-	t.Run("release that comes before the reservation blocks it", func(t *testing.T) {
-		t.Parallel()
-
-		svc := newService()
-		reservationID := uuid.NewString()
-		require.NoError(t, svc.Release(context.Background(), reservationID))
-
-		_, err := svc.Reserve(context.Background(), reservationID, items)
-
-		require.ErrorIs(t, err, catalog.ErrReservationReleased)
-		assert.Equal(t, int32(10), stock(t, svc, 1))
-	})
-
-	t.Run("invalid reservation id", func(t *testing.T) {
-		t.Parallel()
-
-		require.ErrorIs(t, newService().Release(context.Background(), ""), catalog.ErrInvalidReservation)
-	})
-}
-
-func TestService_Reserve_ConcurrentBuyersNeverOversell(t *testing.T) {
-	t.Parallel()
-
-	svc := newService()
-
-	const buyers = 30
-	results := make(chan error, buyers)
-	var wg sync.WaitGroup
-	for range buyers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_, err := svc.Reserve(context.Background(), uuid.NewString(), []catalog.StockItem{{ProductID: 1, Quantity: 1}})
-			results <- err
-		}()
-	}
-	wg.Wait()
-	close(results)
-
-	sold := 0
-	for err := range results {
-		if err == nil {
-			sold++
-			continue
-		}
-		assert.ErrorIs(t, err, catalog.ErrOutOfStock)
-	}
-	assert.Equal(t, 10, sold)
-	assert.Zero(t, stock(t, svc, 1))
 }

@@ -39,7 +39,11 @@ func TestService_Register(t *testing.T) {
 		{name: "blank login", credentials: auth.Credentials{Login: "     ", Password: "correct-horse"}, wantErr: auth.ErrInvalidUser},
 		{name: "long login", credentials: auth.Credentials{Login: strings.Repeat("a", 65), Password: "correct-horse"}, wantErr: auth.ErrInvalidUser},
 		{name: "short password", credentials: auth.Credentials{Login: "anna", Password: "short"}, wantErr: auth.ErrInvalidUser},
+		{name: "six cyrillic letters are six characters, not twelve bytes", credentials: auth.Credentials{Login: "anna", Password: "пароль"}, wantErr: auth.ErrInvalidUser},
+		{name: "eight cyrillic letters are enough", credentials: auth.Credentials{Login: "anna", Password: "парольчк"}},
+		{name: "password at bcrypt limit", credentials: auth.Credentials{Login: "anna", Password: strings.Repeat("p", 72)}},
 		{name: "password above bcrypt limit", credentials: auth.Credentials{Login: "anna", Password: strings.Repeat("p", 73)}, wantErr: auth.ErrInvalidUser},
+		{name: "bcrypt limit is counted in bytes", credentials: auth.Credentials{Login: "anna", Password: strings.Repeat("я", 37)}, wantErr: auth.ErrInvalidUser},
 	}
 
 	for _, tt := range tests {
@@ -114,20 +118,73 @@ func TestService_Login(t *testing.T) {
 	}
 }
 
+func TestService_Login_UnknownLoginTakesAsLongAsWrongPassword(t *testing.T) {
+	svc, _ := newService(t)
+	_, err := svc.Register(context.Background(), auth.Credentials{Login: "anna", Password: "correct-horse"})
+	require.NoError(t, err)
+	_, err = svc.Login(context.Background(), auth.Credentials{Login: "boris", Password: "correct-horse"})
+	require.ErrorIs(t, err, auth.ErrInvalidCredentials)
+
+	started := time.Now()
+	_, wrongPasswordErr := svc.Login(context.Background(), auth.Credentials{Login: "anna", Password: "wrong-horse"})
+	wrongPassword := time.Since(started)
+	started = time.Now()
+	_, unknownLoginErr := svc.Login(context.Background(), auth.Credentials{Login: "boris", Password: "wrong-horse"})
+	unknownLogin := time.Since(started)
+
+	require.ErrorIs(t, wrongPasswordErr, auth.ErrInvalidCredentials)
+	require.ErrorIs(t, unknownLoginErr, auth.ErrInvalidCredentials)
+	assert.Greater(t, unknownLogin, wrongPassword/10, "an unknown login must also be checked against a password hash")
+}
+
 func TestService_EnsureOperator(t *testing.T) {
 	t.Parallel()
 
-	svc, tokens := newService(t)
-	credentials := auth.Credentials{Login: "operator", Password: "operator-password"}
+	operator := auth.Credentials{Login: "operator", Password: "operator-password"}
 
-	require.NoError(t, svc.EnsureOperator(context.Background(), credentials))
-	require.NoError(t, svc.EnsureOperator(context.Background(), credentials))
+	tests := []struct {
+		name    string
+		before  func(t *testing.T, svc *auth.Service)
+		wantErr error
+	}{
+		{name: "creates the operator", before: func(*testing.T, *auth.Service) {}},
+		{
+			name: "operator that already exists is fine",
+			before: func(t *testing.T, svc *auth.Service) {
+				require.NoError(t, svc.EnsureOperator(context.Background(), operator))
+			},
+		},
+		{
+			name: "login taken by a customer is an error",
+			before: func(t *testing.T, svc *auth.Service) {
+				_, err := svc.Register(context.Background(), operator)
+				require.NoError(t, err)
+			},
+			wantErr: auth.ErrLoginTaken,
+		},
+	}
 
-	token, err := svc.Login(context.Background(), credentials)
-	require.NoError(t, err)
-	identity, err := tokens.Parse(token.AccessToken)
-	require.NoError(t, err)
-	assert.Equal(t, auth.RoleOperator, identity.Role)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc, tokens := newService(t)
+			tt.before(t, svc)
+
+			err := svc.EnsureOperator(context.Background(), operator)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			token, err := svc.Login(context.Background(), operator)
+			require.NoError(t, err)
+			identity, err := tokens.Parse(token.AccessToken)
+			require.NoError(t, err)
+			assert.Equal(t, auth.RoleOperator, identity.Role)
+		})
+	}
 }
 
 func TestTokenManager_Parse_Rejects(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/google/uuid"
@@ -13,6 +14,7 @@ import (
 const (
 	DefaultListLimit = 50
 	MaxListLimit     = 200
+	MaxItems         = 200
 )
 
 var (
@@ -93,6 +95,10 @@ func (s *Service) ListProducts(ctx context.Context, limit, offset int) ([]Produc
 }
 
 func (s *Service) GetProducts(ctx context.Context, ids []int64) ([]Product, error) {
+	if len(ids) > MaxItems {
+		return nil, fmt.Errorf("%w: at most %d product ids", ErrInvalidItems, MaxItems)
+	}
+
 	products, err := s.repository.GetByIDs(ctx, ids)
 	if err != nil {
 		return nil, fmt.Errorf("get products: %w", err)
@@ -138,8 +144,11 @@ func normalize(items []StockItem) ([]StockItem, error) {
 	if len(items) == 0 {
 		return nil, fmt.Errorf("%w: at least one item is required", ErrInvalidItems)
 	}
+	if len(items) > MaxItems {
+		return nil, fmt.Errorf("%w: at most %d items", ErrInvalidItems, MaxItems)
+	}
 
-	quantities := make(map[int64]int32, len(items))
+	quantities := make(map[int64]int64, len(items))
 	for _, item := range items {
 		if item.ProductID <= 0 {
 			return nil, fmt.Errorf("%w: product id must be positive", ErrInvalidItems)
@@ -147,12 +156,15 @@ func normalize(items []StockItem) ([]StockItem, error) {
 		if item.Quantity <= 0 {
 			return nil, fmt.Errorf("%w: quantity of product %d must be greater than zero", ErrInvalidItems, item.ProductID)
 		}
-		quantities[item.ProductID] += item.Quantity
+		quantities[item.ProductID] += int64(item.Quantity)
+		if quantities[item.ProductID] > math.MaxInt32 {
+			return nil, fmt.Errorf("%w: total quantity of product %d must be at most %d", ErrInvalidItems, item.ProductID, math.MaxInt32)
+		}
 	}
 
 	normalized := make([]StockItem, 0, len(quantities))
 	for productID, quantity := range quantities {
-		normalized = append(normalized, StockItem{ProductID: productID, Quantity: quantity})
+		normalized = append(normalized, StockItem{ProductID: productID, Quantity: int32(quantity)})
 	}
 	slices.SortFunc(normalized, func(a, b StockItem) int {
 		return cmp.Compare(a.ProductID, b.ProductID)

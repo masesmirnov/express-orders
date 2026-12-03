@@ -15,7 +15,7 @@ import (
 )
 
 func inputWithKey(key string) order.CreateOrderInput {
-	return order.CreateOrderInput{Items: []order.Item{keyboard()}, IdempotencyKey: key}
+	return order.CreateOrderInput{Items: []order.NewItem{keyboard()}, IdempotencyKey: key}
 }
 
 func TestOrderService_Create_IdempotencyKey(t *testing.T) {
@@ -53,15 +53,34 @@ func TestOrderService_Create_IdempotencyKey(t *testing.T) {
 		})
 	}
 
-	t.Run("key is too long", func(t *testing.T) {
-		t.Parallel()
+	keys := []struct {
+		name    string
+		key     string
+		wantErr error
+	}{
+		{name: "key of maximum length", key: strings.Repeat("k", order.MaxIdempotencyKeyLength)},
+		{name: "key is too long", key: strings.Repeat("k", order.MaxIdempotencyKeyLength+1), wantErr: order.ErrInvalidIdempotencyKey},
+		{name: "length is counted in bytes", key: strings.Repeat("ключ", order.MaxIdempotencyKeyLength/8+1), wantErr: order.ErrInvalidIdempotencyKey},
+		{name: "key is not valid UTF-8", key: "retry-\xff", wantErr: order.ErrInvalidIdempotencyKey},
+	}
+	for _, tt := range keys {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		svc := service.NewOrderService(&fakeRepository{}, nil)
+			repository := &fakeRepository{}
+			svc := service.NewOrderService(repository, nil)
 
-		_, err := svc.Create(context.Background(), customer, inputWithKey(strings.Repeat("k", order.MaxIdempotencyKeyLength+1)))
+			_, err := svc.Create(context.Background(), customer, inputWithKey(tt.key))
 
-		require.ErrorIs(t, err, order.ErrInvalidIdempotencyKey)
-	})
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Empty(t, repository.orders)
+				return
+			}
+			require.NoError(t, err)
+			assert.Len(t, repository.orders, 1)
+		})
+	}
 }
 
 func TestOrderService_Create_ConcurrentRetriesMakeOneOrder(t *testing.T) {
@@ -78,6 +97,36 @@ func TestOrderService_Create_ConcurrentRetriesMakeOneOrder(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			created, err := svc.Create(context.Background(), customer, inputWithKey("double-click"))
+			assert.NoError(t, err)
+			ids <- created.ID
+		}()
+	}
+	wg.Wait()
+	close(ids)
+
+	for id := range ids {
+		assert.Equal(t, int64(1), id)
+	}
+	orders, err := repository.List(context.Background(), order.ListFilter{Limit: 10})
+	require.NoError(t, err)
+	assert.Len(t, orders, 1)
+}
+
+func TestOrderService_Checkout_ConcurrentRetriesMakeOneOrder(t *testing.T) {
+	t.Parallel()
+
+	repository := memory.NewOrderRepository()
+	stock := &fakeStock{}
+	svc := newCheckout(repository, &fakeCart{items: []order.CartItem{cartRow(1, 2, 0)}}, stock)
+
+	const retries = 2
+	ids := make(chan int64, retries)
+	var wg sync.WaitGroup
+	for range retries {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			created, err := svc.Checkout(context.Background(), customer, "pay-button")
 			assert.NoError(t, err)
 			ids <- created.ID
 		}()
@@ -111,6 +160,22 @@ func TestOrderService_Checkout_IdempotencyKey(t *testing.T) {
 
 		assert.Equal(t, first.ID, second.ID)
 		assert.Len(t, repository.orders, 1)
+		assert.Len(t, stock.reservations, 1)
+	})
+
+	t.Run("loser that finds the cart already bought returns the winner's order", func(t *testing.T) {
+		t.Parallel()
+
+		repository, stock := &fakeRepository{}, &fakeStock{}
+		svc := newCheckout(repository, &fakeCart{items: inCart}, stock)
+		winner, err := svc.Checkout(context.Background(), customer, "pay-button")
+		require.NoError(t, err)
+		repository.hideKeyOnce = true
+
+		loser, err := svc.Checkout(context.Background(), customer, "pay-button")
+
+		require.NoError(t, err)
+		assert.Equal(t, winner.ID, loser.ID)
 		assert.Len(t, stock.reservations, 1)
 	})
 

@@ -21,7 +21,7 @@ type Event struct {
 }
 
 // LastEvent describes the latest change of a stored order.
-func (o Order) LastEvent() Event {
+func (o *Order) LastEvent() Event {
 	event := Event{
 		Type:       EventStatusChanged,
 		OrderID:    o.ID,

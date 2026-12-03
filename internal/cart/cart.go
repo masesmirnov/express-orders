@@ -7,7 +7,10 @@ import (
 	"time"
 )
 
-const MaxQuantity = 99
+const (
+	MaxQuantity    = 99
+	MaxRemoveItems = 100
+)
 
 var ErrInvalidItem = errors.New("invalid cart item")
 
@@ -75,6 +78,14 @@ func (s *Service) SetItem(ctx context.Context, userID int64, item Item) ([]Item,
 func (s *Service) RemoveItems(ctx context.Context, userID int64, items []Item) error {
 	if userID <= 0 {
 		return fmt.Errorf("%w: user id must be positive", ErrInvalidItem)
+	}
+	if len(items) > MaxRemoveItems {
+		return fmt.Errorf("%w: at most %d items can be removed at once", ErrInvalidItem, MaxRemoveItems)
+	}
+	for _, item := range items {
+		if item.ProductID <= 0 {
+			return fmt.Errorf("%w: product id must be positive", ErrInvalidItem)
+		}
 	}
 	if err := s.repository.RemoveItems(ctx, userID, items); err != nil {
 		return fmt.Errorf("remove cart items: %w", err)

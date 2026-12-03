@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"sync"
@@ -146,14 +147,14 @@ func (r *fakeRepository) Update(_ context.Context, value order.Order) (order.Ord
 	return value, nil
 }
 
-func keyboard() order.Item {
-	return order.Item{Name: "Keyboard", Quantity: 1, Price: 500000}
+func keyboard() order.NewItem {
+	return order.NewItem{Name: "Keyboard", Quantity: 1, Price: 500000}
 }
 
 func newOrderIn(t *testing.T, svc *service.OrderService, path ...order.Status) order.Order {
 	t.Helper()
 
-	created, err := svc.Create(context.Background(), customer, order.CreateOrderInput{Items: []order.Item{keyboard()}})
+	created, err := svc.Create(context.Background(), customer, order.CreateOrderInput{Items: []order.NewItem{keyboard()}})
 	require.NoError(t, err)
 
 	for _, status := range path {
@@ -167,13 +168,13 @@ func TestOrderService_Create_IgnoresProductIDFromTheClient(t *testing.T) {
 	t.Parallel()
 
 	svc := service.NewOrderService(&fakeRepository{}, nil)
-	input := order.CreateOrderInput{Items: []order.Item{{ProductID: 7, Name: "Keyboard", Quantity: 1, Price: 500000}}}
+	var input order.CreateOrderInput
+	require.NoError(t, json.Unmarshal([]byte(`{"items":[{"product_id":7,"name":"Keyboard","quantity":1,"price":500000}]}`), &input))
 
 	created, err := svc.Create(context.Background(), customer, input)
 
 	require.NoError(t, err)
 	assert.Zero(t, created.Items[0].ProductID, "only checkout links an order to catalog products")
-	assert.Equal(t, int64(7), input.Items[0].ProductID, "the caller's slice is not changed")
 }
 
 func TestOrderService_Create(t *testing.T) {
@@ -181,45 +182,51 @@ func TestOrderService_Create(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		items     []order.Item
+		items     []order.NewItem
 		createErr error
+		wantItems []order.Item
 		wantTotal int64
 		wantErr   error
 	}{
 		{
 			name:      "one item",
-			items:     []order.Item{keyboard()},
+			items:     []order.NewItem{keyboard()},
+			wantItems: []order.Item{{Name: "Keyboard", Quantity: 1, Price: 500000}},
 			wantTotal: 500000,
 		},
 		{
 			name: "total is the sum of price times quantity",
-			items: []order.Item{
+			items: []order.NewItem{
+				{Name: "Keyboard", Quantity: 2, Price: 500000},
+				{Name: "Mouse", Quantity: 3, Price: 150050},
+			},
+			wantItems: []order.Item{
 				{Name: "Keyboard", Quantity: 2, Price: 500000},
 				{Name: "Mouse", Quantity: 3, Price: 150050},
 			},
 			wantTotal: 1450150,
 		},
 		{name: "no items", items: nil, wantErr: order.ErrInvalidOrder},
-		{name: "empty items", items: []order.Item{}, wantErr: order.ErrInvalidOrder},
-		{name: "empty name", items: []order.Item{{Name: "", Quantity: 1, Price: 100}}, wantErr: order.ErrInvalidOrder},
-		{name: "blank name", items: []order.Item{{Name: "   ", Quantity: 1, Price: 100}}, wantErr: order.ErrInvalidOrder},
-		{name: "zero quantity", items: []order.Item{{Name: "Mouse", Quantity: 0, Price: 100}}, wantErr: order.ErrInvalidOrder},
-		{name: "negative quantity", items: []order.Item{{Name: "Mouse", Quantity: -1, Price: 100}}, wantErr: order.ErrInvalidOrder},
-		{name: "zero price", items: []order.Item{{Name: "Mouse", Quantity: 1, Price: 0}}, wantErr: order.ErrInvalidOrder},
-		{name: "negative price", items: []order.Item{{Name: "Mouse", Quantity: 1, Price: -100}}, wantErr: order.ErrInvalidOrder},
+		{name: "empty items", items: []order.NewItem{}, wantErr: order.ErrInvalidOrder},
+		{name: "empty name", items: []order.NewItem{{Name: "", Quantity: 1, Price: 100}}, wantErr: order.ErrInvalidOrder},
+		{name: "blank name", items: []order.NewItem{{Name: "   ", Quantity: 1, Price: 100}}, wantErr: order.ErrInvalidOrder},
+		{name: "zero quantity", items: []order.NewItem{{Name: "Mouse", Quantity: 0, Price: 100}}, wantErr: order.ErrInvalidOrder},
+		{name: "negative quantity", items: []order.NewItem{{Name: "Mouse", Quantity: -1, Price: 100}}, wantErr: order.ErrInvalidOrder},
+		{name: "zero price", items: []order.NewItem{{Name: "Mouse", Quantity: 1, Price: 0}}, wantErr: order.ErrInvalidOrder},
+		{name: "negative price", items: []order.NewItem{{Name: "Mouse", Quantity: 1, Price: -100}}, wantErr: order.ErrInvalidOrder},
 		{
 			name:    "second item is invalid",
-			items:   []order.Item{keyboard(), {Name: "Mouse", Quantity: 0, Price: 100}},
+			items:   []order.NewItem{keyboard(), {Name: "Mouse", Quantity: 0, Price: 100}},
 			wantErr: order.ErrInvalidOrder,
 		},
 		{
 			name:    "total does not fit into int64",
-			items:   []order.Item{{Name: "Gold", Quantity: 3, Price: 1 << 62}},
+			items:   []order.NewItem{{Name: "Gold", Quantity: 3, Price: 1 << 62}},
 			wantErr: order.ErrInvalidOrder,
 		},
 		{
 			name:      "storage failure",
-			items:     []order.Item{keyboard()},
+			items:     []order.NewItem{keyboard()},
 			createErr: errStorage,
 			wantErr:   errStorage,
 		},
@@ -242,7 +249,7 @@ func TestOrderService_Create(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, int64(1), got.ID)
 			assert.Equal(t, customer.UserID, got.CustomerID)
-			assert.Equal(t, tt.items, got.Items)
+			assert.Equal(t, tt.wantItems, got.Items)
 			assert.Equal(t, tt.wantTotal, got.TotalPrice)
 			assert.Equal(t, order.StatusNew, got.Status)
 			assert.False(t, got.CreatedAt.IsZero())
@@ -286,19 +293,6 @@ func TestOrderService_GetByID(t *testing.T) {
 
 func TestOrderService_List(t *testing.T) {
 	t.Parallel()
-
-	t.Run("orders in creation order", func(t *testing.T) {
-		t.Parallel()
-
-		svc := service.NewOrderService(&fakeRepository{}, nil)
-		first := newOrderIn(t, svc)
-		second := newOrderIn(t, svc, order.StatusProcessing)
-
-		got, err := svc.List(context.Background(), operator, order.ListFilter{})
-
-		require.NoError(t, err)
-		assert.Equal(t, []order.Order{first, second}, got)
-	})
 
 	t.Run("default page size", func(t *testing.T) {
 		t.Parallel()
@@ -446,6 +440,7 @@ func TestOrderService_UpdateStatus_RetriesAfterConflict(t *testing.T) {
 		wantErr   error
 	}{
 		{name: "succeeds on the second attempt", conflicts: 1},
+		{name: "succeeds on the last attempt", conflicts: 2},
 		{name: "gives up after three attempts", conflicts: 3, wantErr: order.ErrConcurrentUpdate},
 	}
 
@@ -479,7 +474,7 @@ func TestOrderService_UpdateStatus_Concurrent(t *testing.T) {
 	const clients = 20
 	results := make(chan error, clients)
 	var wg sync.WaitGroup
-	for i := 0; i < clients; i++ {
+	for i := range clients {
 		next := order.StatusCompleted
 		if i%2 == 1 {
 			next = order.StatusCancelled

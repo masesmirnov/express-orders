@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,16 +21,23 @@ import (
 )
 
 type fakeCart struct {
+	mu        sync.Mutex
 	items     []order.CartItem
 	itemsErr  error
 	removeErr error
 }
 
 func (c *fakeCart) Items(context.Context, int64) ([]order.CartItem, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	return slices.Clone(c.items), c.itemsErr
 }
 
 func (c *fakeCart) Remove(_ context.Context, _ int64, bought []order.CartItem) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
 	if c.removeErr != nil {
 		return c.removeErr
 	}
@@ -54,6 +62,7 @@ func cartRow(productID int64, quantity, changedAfterMinutes int) order.CartItem 
 }
 
 type fakeStock struct {
+	mu           sync.Mutex
 	reserveErr   error
 	onReserve    func()
 	reservations []string
@@ -67,8 +76,10 @@ func (s *fakeStock) Reserve(_ context.Context, reservationID string, items []ord
 	if s.onReserve != nil {
 		s.onReserve()
 	}
+	s.mu.Lock()
 	s.reservations = append(s.reservations, reservationID)
 	s.reserved = items
+	s.mu.Unlock()
 
 	priced := make([]order.Item, 0, len(items))
 	for _, item := range items {
@@ -137,6 +148,11 @@ func TestOrderService_Checkout(t *testing.T) {
 		assert.Equal(t, inCart, repository.bought)
 	})
 
+	tooMany := make([]order.CartItem, 0, order.MaxItems+1)
+	for id := range order.MaxItems + 1 {
+		tooMany = append(tooMany, cartRow(int64(id+1), 1, 0))
+	}
+
 	failures := []struct {
 		name          string
 		cart          *fakeCart
@@ -148,6 +164,7 @@ func TestOrderService_Checkout(t *testing.T) {
 	}{
 		{name: "empty cart", cart: &fakeCart{}, stock: &fakeStock{}, repository: &fakeRepository{}, wantErr: order.ErrEmptyCart},
 		{name: "cart service fails", cart: &fakeCart{itemsErr: errStorage}, stock: &fakeStock{}, repository: &fakeRepository{}, wantErr: errStorage},
+		{name: "nothing is reserved for too many products", cart: &fakeCart{items: tooMany}, stock: &fakeStock{}, repository: &fakeRepository{}, wantErr: order.ErrInvalidOrder},
 		{
 			name:       "nothing is reserved when the release cannot be scheduled",
 			cart:       &fakeCart{items: inCart},
