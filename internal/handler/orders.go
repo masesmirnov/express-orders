@@ -77,6 +77,7 @@ func (h *Handler) checkoutOrder(w http.ResponseWriter, r *http.Request) {
 //	@Tags			orders
 //	@Produce		json
 //	@Param			status	query		string	false	"Только заказы в этом статусе"	Enums(new, processing, completed, cancelled)
+//	@Param			sort	query		string	false	"Порядок: сначала старые или сначала новые"	Enums(oldest, newest)	default(oldest)
 //	@Param			limit	query		int		false	"Размер страницы, от 1 до 200"	default(50)
 //	@Param			offset	query		int		false	"Сколько заказов пропустить"	default(0)
 //	@Success		200		{array}		order.Order
@@ -206,6 +207,14 @@ func orderID(r *http.Request) (int64, error) {
 func listFilter(r *http.Request) (order.ListFilter, error) {
 	query := r.URL.Query()
 	filter := order.ListFilter{Status: order.Status(query.Get("status"))}
+
+	switch query.Get("sort") {
+	case "", "oldest":
+	case "newest":
+		filter.NewestFirst = true
+	default:
+		return order.ListFilter{}, fmt.Errorf("%w: sort must be oldest or newest", order.ErrInvalidFilter)
+	}
 
 	var err error
 	if filter.Limit, err = positiveInt(query.Get("limit"), 1); err != nil {

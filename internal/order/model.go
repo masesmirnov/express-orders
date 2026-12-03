@@ -135,10 +135,11 @@ const (
 )
 
 type ListFilter struct {
-	CustomerID int64
-	Status     Status
-	Limit      int
-	Offset     int
+	CustomerID  int64
+	Status      Status
+	NewestFirst bool
+	Limit       int
+	Offset      int
 }
 
 type Actor struct {

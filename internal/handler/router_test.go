@@ -195,6 +195,7 @@ func TestListOrders(t *testing.T) {
 		{name: "limit above maximum", query: "?limit=201", wantStatus: http.StatusBadRequest, wantCode: "INVALID_QUERY"},
 		{name: "limit is not a number", query: "?limit=ten", wantStatus: http.StatusBadRequest, wantCode: "INVALID_QUERY"},
 		{name: "negative offset", query: "?offset=-1", wantStatus: http.StatusBadRequest, wantCode: "INVALID_QUERY"},
+		{name: "unknown sort", query: "?sort=random", wantStatus: http.StatusBadRequest, wantCode: "INVALID_QUERY"},
 		{name: "unknown status", query: "?status=shipped", wantStatus: http.StatusBadRequest, wantCode: "INVALID_STATUS"},
 	}
 

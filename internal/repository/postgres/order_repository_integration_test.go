@@ -171,6 +171,8 @@ func TestList(t *testing.T) {
 		wantIDs []int64
 	}{
 		{name: "first page", filter: order.ListFilter{Limit: 2}, wantIDs: []int64{1, 2}},
+		{name: "newest first", filter: order.ListFilter{Limit: 2, NewestFirst: true}, wantIDs: []int64{5, 4}},
+		{name: "newest first with offset and status", filter: order.ListFilter{Status: order.StatusNew, Limit: 2, Offset: 1, NewestFirst: true}, wantIDs: []int64{3, 1}},
 		{name: "second page", filter: order.ListFilter{Limit: 2, Offset: 2}, wantIDs: []int64{3, 4}},
 		{name: "offset beyond the end", filter: order.ListFilter{Limit: 2, Offset: 10}, wantIDs: []int64{}},
 		{name: "by status", filter: order.ListFilter{Status: order.StatusProcessing, Limit: 10}, wantIDs: []int64{2, 4}},

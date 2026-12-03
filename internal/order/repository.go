@@ -17,7 +17,8 @@ import (
 // Create and Update store the event about the change in the same transaction
 // as the change itself, so an event exists exactly when the change does.
 //
-// List returns orders in creation order without their status history.
+// List returns orders in creation order, or newest first when the filter
+// asks for it, without their status history.
 //
 // Update stores the current status and the last history record. It succeeds
 // only if the stored version equals value.Version, otherwise it returns

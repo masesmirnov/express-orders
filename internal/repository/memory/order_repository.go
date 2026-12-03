@@ -82,9 +82,15 @@ func (r *OrderRepository) List(_ context.Context, filter order.ListFilter) ([]or
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
+	items := r.items
+	if filter.NewestFirst {
+		items = slices.Clone(r.items)
+		slices.Reverse(items)
+	}
+
 	orders := make([]order.Order, 0)
 	skipped := 0
-	for _, item := range r.items {
+	for _, item := range items {
 		if filter.Status != "" && item.Status != filter.Status {
 			continue
 		}

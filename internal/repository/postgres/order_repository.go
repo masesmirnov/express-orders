@@ -165,12 +165,16 @@ func (r *OrderRepository) GetByIdempotencyKey(ctx context.Context, customerID in
 }
 
 func (r *OrderRepository) List(ctx context.Context, filter order.ListFilter) ([]order.Order, error) {
+	direction := "ASC"
+	if filter.NewestFirst {
+		direction = "DESC"
+	}
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, COALESCE(customer_id, 0), status, total_price, version, created_at, COALESCE(reservation_id::text, '')
 		 FROM orders
 		 WHERE ($1 = '' OR status = $1)
 		   AND ($4::bigint = 0 OR customer_id = $4)
-		 ORDER BY id
+		 ORDER BY id `+direction+`
 		 LIMIT $2 OFFSET $3`,
 		string(filter.Status), filter.Limit, filter.Offset, filter.CustomerID,
 	)
