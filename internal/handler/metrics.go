@@ -36,7 +36,8 @@ func newHTTPMetrics(registry prometheus.Registerer) *httpMetrics {
 
 // middleware counts a request under the route pattern, not under the path:
 // /api/v1/orders/{id} stays one series however many orders there are. The
-// span of the request gets the same name.
+// span of the request gets the same name, and the duration keeps the trace id
+// as an exemplar: a slow point on a chart leads to the trace of that request.
 func (m *httpMetrics) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -52,7 +53,14 @@ func (m *httpMetrics) middleware(next http.Handler) http.Handler {
 			trace.SpanFromContext(r.Context()).SetName(method + " " + route)
 		}
 		m.requests.WithLabelValues(method, route, strconv.Itoa(recorder.status)).Inc()
-		m.duration.WithLabelValues(method, route).Observe(time.Since(start).Seconds())
+
+		elapsed := time.Since(start).Seconds()
+		duration := m.duration.WithLabelValues(method, route)
+		if span := trace.SpanContextFromContext(r.Context()); span.IsSampled() {
+			duration.(prometheus.ExemplarObserver).ObserveWithExemplar(elapsed, prometheus.Labels{"trace_id": span.TraceID().String()})
+		} else {
+			duration.Observe(elapsed)
+		}
 	})
 }
 

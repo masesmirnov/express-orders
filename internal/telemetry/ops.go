@@ -30,7 +30,7 @@ func NewRegistry() *prometheus.Registry {
 // address is busy: metrics are not worth refusing customers.
 func StartOps(ctx context.Context, address string, registry *prometheus.Registry, logger *slog.Logger) <-chan struct{} {
 	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{Registry: registry}))
+	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{Registry: registry, EnableOpenMetrics: true}))
 	mux.HandleFunc("GET /debug/pprof/", pprof.Index)
 	mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
 	mux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)

@@ -1,0 +1,9 @@
+apiVersion: 1
+
+providers:
+  - name: express-orders
+    type: file
+    allowUiUpdates: false
+    updateIntervalSeconds: 10
+    options:
+      path: /var/lib/grafana/dashboards
