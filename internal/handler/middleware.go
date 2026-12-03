@@ -37,7 +37,11 @@ func requestLoggingMiddleware(logger *slog.Logger) func(http.Handler) http.Handl
 
 			next.ServeHTTP(recorder, r)
 
-			logger.InfoContext(r.Context(), "request completed",
+			level := slog.LevelInfo
+			if r.URL.Path == "/health" || r.URL.Path == "/ready" {
+				level = slog.LevelDebug
+			}
+			logger.Log(r.Context(), level, "request completed",
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.Int("status", recorder.status),

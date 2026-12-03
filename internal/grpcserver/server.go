@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -87,7 +88,11 @@ func loggingInterceptor(logger *slog.Logger) grpc.UnaryServerInterceptor {
 
 		response, err := handler(ctx, request)
 
-		logger.InfoContext(ctx, "call completed",
+		level := slog.LevelInfo
+		if strings.HasPrefix(info.FullMethod, "/grpc.health.") {
+			level = slog.LevelDebug
+		}
+		logger.Log(ctx, level, "call completed",
 			slog.String("method", info.FullMethod),
 			slog.String("code", status.Code(err).String()),
 			slog.String("duration", time.Since(start).String()),
