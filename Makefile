@@ -14,8 +14,9 @@ export TEST_KAFKA_BROKERS
 INTEGRATION = ./internal/repository/postgres/... ./internal/broker/...
 
 BUF = go run github.com/bufbuild/buf/cmd/buf@v1.75.0
+K6 = docker run --rm -i --network express-orders_default --env-file .env -e BASE_URL=http://gateway:8080 -e RATE -e DURATION -e BUYERS -v "$(CURDIR)/loadtest:/scripts:ro" grafana/k6:2.4.0 run
 
-.PHONY: up down db-up run build test test-integration race cover fmt vet lint proto swagger check migrate-up migrate-down migrate-status
+.PHONY: up down db-up run build test test-integration race cover fmt vet lint proto swagger check migrate-up migrate-down migrate-status load-browse load-checkout load-last-items
 
 up:
 	docker compose up -d --build --wait
@@ -71,3 +72,12 @@ migrate-down:
 
 migrate-status:
 	go run ./cmd/migrate -service orders -status
+
+load-browse:
+	$(K6) /scripts/browse.js
+
+load-checkout:
+	$(K6) /scripts/checkout.js
+
+load-last-items:
+	$(K6) /scripts/last-items.js
