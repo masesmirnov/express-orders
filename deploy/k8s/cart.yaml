@@ -1,0 +1,114 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cart
+  labels:
+    app: cart
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: cart
+  strategy:
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: cart
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
+    spec:
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: migrate
+          image: express-orders
+          command: ["/usr/local/bin/migrate", "-service", "cart", "-up"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: express-orders-secrets
+                  key: CART_DATABASE_URL
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: cart
+          image: express-orders
+          command: ["/usr/local/bin/cart"]
+          ports:
+            - name: grpc
+              containerPort: 9090
+            - name: ops
+              containerPort: 9100
+          envFrom:
+            - configMapRef:
+                name: express-orders-config
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: express-orders-secrets
+                  key: CART_DATABASE_URL
+          startupProbe:
+            grpc:
+              port: 9090
+              service: cart.v1.CartService
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            grpc:
+              port: 9090
+              service: cart.v1.CartService
+            periodSeconds: 5
+          livenessProbe:
+            grpc:
+              port: 9090
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cart
+spec:
+  clusterIP: None
+  selector:
+    app: cart
+  ports:
+    - name: grpc
+      port: 9090
+
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cart
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: cart

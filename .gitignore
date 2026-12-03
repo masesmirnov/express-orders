@@ -10,5 +10,6 @@ coverage.html
 
 # Environment and IDE files
 .env
+deploy/k8s/secrets.env
 .idea/
 .vscode/

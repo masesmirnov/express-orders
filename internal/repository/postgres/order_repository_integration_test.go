@@ -387,6 +387,29 @@ func TestMigrations_DownAndUpAgain(t *testing.T) {
 	assert.True(t, exists())
 }
 
+func TestMigrations_ConcurrentUpIsSafe(t *testing.T) {
+	ctx := context.Background()
+	require.NoError(t, migrations.Reset(ctx, migrations.Orders, databaseURL))
+
+	const copies = 4
+	results := make(chan error, copies)
+	for range copies {
+		go func() {
+			results <- migrations.Up(ctx, migrations.Orders, databaseURL)
+		}()
+	}
+	for range copies {
+		require.NoError(t, <-results)
+	}
+
+	lines, err := migrations.Status(ctx, migrations.Orders, databaseURL)
+	require.NoError(t, err)
+	require.NotEmpty(t, lines)
+	for _, line := range lines {
+		assert.True(t, strings.HasPrefix(line, "applied"), line)
+	}
+}
+
 func TestCreate_IdempotencyKey(t *testing.T) {
 	repository := newRepository(t)
 	ctx := context.Background()

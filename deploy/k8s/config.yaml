@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: express-orders-config
+data:
+  LOG_LEVEL: info
+  REQUEST_TIMEOUT: 5s
+  SHUTDOWN_TIMEOUT: 10s
+  RESERVATION_TTL: 30s
+  JWT_TTL: 1h
+  OPERATOR_LOGIN: operator
+  ORDERS_URL: http://orders:8080
+  CATALOG_GRPC_ADDR: catalog:9090
+  CART_GRPC_ADDR: cart:9090

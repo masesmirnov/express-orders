@@ -10,6 +10,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/lock"
 )
 
 const (
@@ -57,6 +58,8 @@ func Status(ctx context.Context, service, databaseURL string) ([]string, error) 
 	return lines, err
 }
 
+// run executes a migration command under a database lock, so several copies
+// of a service that start together apply the migrations one after another.
 func run(ctx context.Context, service, databaseURL string, execute func(*goose.Provider) error) error {
 	if !slices.Contains([]string{Orders, Catalog, Cart}, service) {
 		return fmt.Errorf("unknown service %q", service)
@@ -72,7 +75,11 @@ func run(ctx context.Context, service, databaseURL string, execute func(*goose.P
 	}
 	defer func() { _ = db.Close() }()
 
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, scripts)
+	locker, err := lock.NewPostgresSessionLocker(lock.WithLockTimeout(1, 300))
+	if err != nil {
+		return fmt.Errorf("prepare migration lock: %w", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, scripts, goose.WithSessionLocker(locker))
 	if err != nil {
 		return fmt.Errorf("prepare migrations: %w", err)
 	}

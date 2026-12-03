@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: express-orders
+
+resources:
+  - namespace.yaml
+  - config.yaml
+  - postgres.yaml
+  - catalog.yaml
+  - cart.yaml
+  - orders.yaml
+  - gateway.yaml
+
+secretGenerator:
+  - name: express-orders-secrets
+    envs:
+      - secrets.env
+
+images:
+  - name: express-orders
+    newName: express-orders
+    newTag: local
