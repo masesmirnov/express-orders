@@ -21,10 +21,6 @@ func RegisterPoolMetrics(registry prometheus.Registerer, pool *pgxpool.Pool) {
 			Name: "db_pool_acquired_connections",
 			Help: "Connections that queries hold right now.",
 		}, func() float64 { return float64(pool.Stat().AcquiredConns()) }),
-		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
-			Name: "db_pool_idle_connections",
-			Help: "Open connections that nobody uses right now.",
-		}, func() float64 { return float64(pool.Stat().IdleConns()) }),
 		prometheus.NewCounterFunc(prometheus.CounterOpts{
 			Name: "db_pool_waited_acquires_total",
 			Help: "Acquires that had to wait because every connection was busy.",

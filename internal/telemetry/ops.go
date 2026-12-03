@@ -26,11 +26,16 @@ func NewRegistry() *prometheus.Registry {
 
 // StartOps serves /metrics and /debug/pprof on an address that is not
 // published outside the cluster. The server stops when ctx is cancelled, the
-// returned channel is closed after that. A service keeps working when the
-// address is busy: metrics are not worth refusing customers.
+// returned channel is closed after that. A busy address is logged and does
+// not stop the service. A collector that fails leaves the other metrics in
+// the answer.
 func StartOps(ctx context.Context, address string, registry *prometheus.Registry, logger *slog.Logger) <-chan struct{} {
 	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{Registry: registry, EnableOpenMetrics: true}))
+	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{
+		Registry:          registry,
+		EnableOpenMetrics: true,
+		ErrorHandling:     promhttp.ContinueOnError,
+	}))
 	mux.HandleFunc("GET /debug/pprof/", pprof.Index)
 	mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
 	mux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
