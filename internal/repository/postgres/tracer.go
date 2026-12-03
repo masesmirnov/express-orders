@@ -42,10 +42,6 @@ func (t queryTracer) TraceBatchEnd(ctx context.Context, _ *pgx.Conn, data pgx.Tr
 	finish(ctx, data.Err)
 }
 
-// start opens a span only inside a request that is already traced. The outbox
-// worker and the metrics collector query the database on their own every
-// second, and a trace of each such query would bury the traces of requests.
-// The statement goes into the span with placeholders, without the values.
 func (t queryTracer) start(ctx context.Context, name, statement string) context.Context {
 	if !trace.SpanContextFromContext(ctx).IsValid() {
 		return ctx

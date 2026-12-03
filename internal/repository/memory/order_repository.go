@@ -16,6 +16,7 @@ import (
 type message struct {
 	outbox.Message
 	availableAt time.Time
+	claimed     bool
 }
 
 type OrderRepository struct {
@@ -162,10 +163,10 @@ func (r *OrderRepository) Claim(_ context.Context, limit int) ([]outbox.Message,
 			break
 		}
 		next := &r.messages[i]
-		if next.availableAt.After(now) || r.hasEarlier(i) {
+		if next.claimed || next.availableAt.After(now) {
 			continue
 		}
-		next.availableAt = now.Add(5 * time.Second << min(next.Attempts, 6))
+		next.claimed = true
 		next.Attempts++
 		claimed = append(claimed, next.Message)
 	}
@@ -199,12 +200,6 @@ func (r *OrderRepository) addMessage(ctx context.Context, added outbox.Message, 
 	added.ID = r.nextMessageID
 	r.nextMessageID++
 	r.messages = append(r.messages, message{Message: added, availableAt: time.Now().Add(after)})
-}
-
-func (r *OrderRepository) hasEarlier(index int) bool {
-	return slices.ContainsFunc(r.messages[:index], func(earlier message) bool {
-		return earlier.Kind == r.messages[index].Kind && earlier.Key == r.messages[index].Key
-	})
 }
 
 func (r *OrderRepository) indexOf(id int64) int {

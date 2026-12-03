@@ -73,8 +73,6 @@ func (w *Worker) drain(ctx context.Context) {
 	}
 }
 
-// deliverBatch delivers the messages of one batch in parallel and deletes the
-// delivered ones with one query.
 func (w *Worker) deliverBatch(ctx context.Context, messages []Message) {
 	delivered := make([]bool, len(messages))
 	var wg sync.WaitGroup

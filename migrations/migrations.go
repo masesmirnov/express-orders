@@ -58,8 +58,6 @@ func Status(ctx context.Context, service, databaseURL string) ([]string, error) 
 	return lines, err
 }
 
-// run executes a migration command under a database lock, so several copies
-// of a service that start together apply the migrations one after another.
 func run(ctx context.Context, service, databaseURL string, execute func(*goose.Provider) error) error {
 	if !slices.Contains([]string{Orders, Catalog, Cart}, service) {
 		return fmt.Errorf("unknown service %q", service)

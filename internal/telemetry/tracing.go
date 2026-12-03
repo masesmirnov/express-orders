@@ -26,10 +26,6 @@ const (
 // endpoint nothing is recorded, but the context of an incoming request still
 // travels further. The returned function sends the spans that are still
 // buffered.
-//
-// The exporter does not ask DNS for a gRPC service config: where DNS does not
-// answer such queries, the first export would wait for that lookup longer
-// than a stopping service is ready to wait, and its last spans would be lost.
 func StartTracing(ctx context.Context, service, endpoint string, logger *slog.Logger) (func(), error) {
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 	otel.SetErrorHandler(otel.ErrorHandlerFunc(func(err error) {

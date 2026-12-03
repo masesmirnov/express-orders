@@ -31,12 +31,9 @@ const (
 	maxConnectionAgeGrace = 30 * time.Second
 )
 
-// New builds a server with the interceptors every service needs.
-//
-// A connection lives for a few minutes at most, then the server asks the
-// client to reconnect. On reconnect the client looks the address up again, so
-// it finds new copies of the service and leaves an address that now belongs
-// to somebody else.
+// New builds a server that logs, measures and traces every call, turns
+// panics and domain errors into status codes and asks clients to reconnect
+// every few minutes.
 func New(logger *slog.Logger, metrics prometheus.Registerer) *grpc.Server {
 	return grpc.NewServer(
 		grpc.KeepaliveParams(keepalive.ServerParameters{

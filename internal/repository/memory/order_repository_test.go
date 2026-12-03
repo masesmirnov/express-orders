@@ -110,7 +110,7 @@ func TestOrderRepository_Outbox(t *testing.T) {
 		assert.False(t, found)
 	})
 
-	t.Run("claimed message is hidden until deleted or retried", func(t *testing.T) {
+	t.Run("claimed message is not handed out again", func(t *testing.T) {
 		t.Parallel()
 
 		repository := memory.NewOrderRepository()
@@ -155,43 +155,20 @@ func TestOrderRepository_OrderEvents(t *testing.T) {
 	repository := memory.NewOrderRepository()
 	created, err := repository.Create(ctx, newOrder(t))
 	require.NoError(t, err)
-	other, err := repository.Create(ctx, newOrder(t))
-	require.NoError(t, err)
 	require.NoError(t, created.ChangeStatus(order.StatusProcessing, time.Now().UTC()))
 	_, err = repository.Update(ctx, created)
 	require.NoError(t, err)
 
-	decode := func(message outbox.Message) order.Event {
-		var event order.Event
-		require.NoError(t, json.Unmarshal(message.Payload, &event))
-		return event
-	}
+	events := drain(t, repository)[outbox.KindOrderEvent]
 
-	first, found, err := claimOne(ctx, repository)
-	require.NoError(t, err)
-	require.True(t, found)
-	assert.Equal(t, outbox.KindOrderEvent, first.Kind)
-	assert.Equal(t, "1", first.Key)
-	assert.Equal(t, order.EventCreated, decode(first).Type)
-
-	second, found, err := claimOne(ctx, repository)
-	require.NoError(t, err)
-	require.True(t, found)
-	assert.Equal(t, other.ID, decode(second).OrderID, "the next event of order 1 must wait for the first one")
-
-	_, found, err = claimOne(ctx, repository)
-	require.NoError(t, err)
-	assert.False(t, found)
-
-	require.NoError(t, repository.Delete(ctx, first.ID))
-	third, found, err := claimOne(ctx, repository)
-	require.NoError(t, err)
-	require.True(t, found)
-	changed := decode(third)
-	assert.Equal(t, order.EventStatusChanged, changed.Type)
-	assert.Equal(t, created.ID, changed.OrderID)
-	assert.Equal(t, order.StatusProcessing, changed.Status)
-	assert.Equal(t, 2, changed.Version)
+	require.Len(t, events, 2)
+	var first, second order.Event
+	require.NoError(t, json.Unmarshal(events[0].Payload, &first))
+	require.NoError(t, json.Unmarshal(events[1].Payload, &second))
+	assert.Equal(t, order.EventCreated, first.Type)
+	assert.Equal(t, order.EventStatusChanged, second.Type)
+	assert.Equal(t, order.StatusProcessing, second.Status)
+	assert.Equal(t, 2, second.Version)
 }
 
 func newOrder(t *testing.T) order.Order {

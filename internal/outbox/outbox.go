@@ -14,8 +14,6 @@ type Message struct {
 	Payload  []byte
 	Attempts int
 
-	// TraceParent names the request that saved the message, so its delivery
-	// shows up in the trace of that request.
 	TraceParent string
 }
 
