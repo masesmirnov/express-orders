@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,26 +26,24 @@ type fakeStore struct {
 	deleted  []int64
 }
 
-func (s *fakeStore) Claim(context.Context) (outbox.Message, bool, error) {
+func (s *fakeStore) Claim(_ context.Context, limit int) ([]outbox.Message, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.claimErr != nil {
-		return outbox.Message{}, false, s.claimErr
+		return nil, s.claimErr
 	}
-	if len(s.due) == 0 {
-		return outbox.Message{}, false, nil
-	}
-	message := s.due[0]
-	s.due = s.due[1:]
-	return message, true, nil
+	claimed := s.due[:min(limit, len(s.due))]
+	s.due = s.due[len(claimed):]
+	return claimed, nil
 }
 
-func (s *fakeStore) Delete(_ context.Context, id int64) error {
+func (s *fakeStore) Delete(_ context.Context, ids ...int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.deleted = append(s.deleted, id)
+	s.deleted = append(s.deleted, ids...)
+	slices.Sort(s.deleted)
 	return nil
 }
 
@@ -95,8 +94,7 @@ func TestWorker_DeliversAndDeletes(t *testing.T) {
 		},
 	})
 
-	assert.Equal(t, "a", <-keys)
-	assert.Equal(t, "b", <-keys)
+	assert.ElementsMatch(t, []string{"a", "b"}, []string{<-keys, <-keys})
 	require.Eventually(t, func() bool { return len(store.deletedIDs()) == 2 }, time.Second, 5*time.Millisecond)
 
 	store.add(outbox.Message{ID: 3, Kind: "release", Key: "c"})
@@ -104,6 +102,37 @@ func TestWorker_DeliversAndDeletes(t *testing.T) {
 	assert.Equal(t, "c", <-keys)
 	require.Eventually(t, func() bool { return len(store.deletedIDs()) == 3 }, time.Second, 5*time.Millisecond)
 	assert.Equal(t, []int64{1, 2, 3}, store.deletedIDs())
+}
+
+func TestWorker_DeliversABatchInParallel(t *testing.T) {
+	t.Parallel()
+
+	const messages = 10
+	store := &fakeStore{}
+	for id := int64(1); id <= messages; id++ {
+		store.due = append(store.due, outbox.Message{ID: id, Kind: "release", Key: "a"})
+	}
+	var inFlight sync.WaitGroup
+	inFlight.Add(messages)
+	together := make(chan struct{})
+	go func() {
+		inFlight.Wait()
+		close(together)
+	}()
+	run(t, store, map[string]outbox.Handler{
+		"release": func(ctx context.Context, _ outbox.Message) error {
+			inFlight.Done()
+			select {
+			case <-together:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
+	})
+
+	require.Eventually(t, func() bool { return len(store.deletedIDs()) == messages }, 2*time.Second, 5*time.Millisecond,
+		"every handler waits until all of them are running, so a sequential worker never gets here")
 }
 
 func TestWorker_KeepsMessageThatWasNotDelivered(t *testing.T) {

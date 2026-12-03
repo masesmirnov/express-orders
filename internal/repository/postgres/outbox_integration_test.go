@@ -24,6 +24,14 @@ import (
 	"github.com/masesmirnov/express-orders/internal/telemetry"
 )
 
+func claimOne(ctx context.Context, store outbox.Store) (outbox.Message, bool, error) {
+	messages, err := store.Claim(ctx, 1)
+	if err != nil || len(messages) == 0 {
+		return outbox.Message{}, false, err
+	}
+	return messages[0], true, nil
+}
+
 func newOutbox(t *testing.T) (*postgres.OrderRepository, *postgres.OutboxRepository) {
 	t.Helper()
 
@@ -54,19 +62,19 @@ func TestOutbox_ClaimHidesMessageUntilTheNextAttempt(t *testing.T) {
 	reservationID := uuid.NewString()
 
 	require.NoError(t, orders.ScheduleRelease(ctx, uuid.NewString(), time.Hour))
-	_, found, err := messages.Claim(ctx)
+	_, found, err := claimOne(ctx, messages)
 	require.NoError(t, err)
 	assert.False(t, found, "a release must wait for its time")
 
 	require.NoError(t, orders.ScheduleRelease(ctx, reservationID, 0))
-	first, found, err := messages.Claim(ctx)
+	first, found, err := claimOne(ctx, messages)
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, outbox.KindReleaseReservation, first.Kind)
 	assert.Equal(t, reservationID, first.Key)
 	assert.Equal(t, 1, first.Attempts)
 
-	_, found, err = messages.Claim(ctx)
+	_, found, err = claimOne(ctx, messages)
 	require.NoError(t, err)
 	assert.False(t, found, "a claimed message must be hidden")
 
@@ -80,7 +88,7 @@ func TestOutbox_ClaimHidesMessageUntilTheNextAttempt(t *testing.T) {
 
 	_, err = pool.Exec(ctx, `UPDATE outbox SET available_at = now() WHERE id = $1`, first.ID)
 	require.NoError(t, err)
-	second, found, err := messages.Claim(ctx)
+	second, found, err := claimOne(ctx, messages)
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, first.ID, second.ID)
@@ -98,7 +106,7 @@ func TestOutbox_PauseStopsGrowing(t *testing.T) {
 	_, err := pool.Exec(ctx, `UPDATE outbox SET attempts = 5000`)
 	require.NoError(t, err)
 
-	claimed, found, err := messages.Claim(ctx)
+	claimed, found, err := claimOne(ctx, messages)
 
 	require.NoError(t, err)
 	require.True(t, found)
@@ -134,7 +142,7 @@ func TestOutbox_OrderTakesOverScheduledRelease(t *testing.T) {
 		orders, messages := newOutbox(t)
 		reserved := reservedOrder(t)
 		require.NoError(t, orders.ScheduleRelease(ctx, reserved.ReservationID, 0))
-		_, started, err := messages.Claim(ctx)
+		_, started, err := claimOne(ctx, messages)
 		require.NoError(t, err)
 		require.True(t, started)
 
@@ -175,7 +183,7 @@ func TestOutbox_DropRelease(t *testing.T) {
 	ctx := context.Background()
 	waiting, started := uuid.NewString(), uuid.NewString()
 	require.NoError(t, orders.ScheduleRelease(ctx, started, 0))
-	_, claimed, err := messages.Claim(ctx)
+	_, claimed, err := claimOne(ctx, messages)
 	require.NoError(t, err)
 	require.True(t, claimed)
 	require.NoError(t, orders.ScheduleRelease(ctx, waiting, time.Hour))
@@ -245,24 +253,24 @@ func TestOutbox_OrderEvents(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"1", "2", "1"}, queued(t, outbox.KindOrderEvent))
 
-	first, found, err := messages.Claim(ctx)
+	first, found, err := claimOne(ctx, messages)
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, outbox.KindOrderEvent, first.Kind)
 	assert.Equal(t, "1", first.Key)
 	assert.Equal(t, created.LastEvent(), decode(first))
 
-	second, found, err := messages.Claim(ctx)
+	second, found, err := claimOne(ctx, messages)
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, other.LastEvent(), decode(second), "events of another order must not wait")
 
-	_, found, err = messages.Claim(ctx)
+	_, found, err = claimOne(ctx, messages)
 	require.NoError(t, err)
 	assert.False(t, found, "the next event of an order must wait until the previous one is delivered")
 
 	require.NoError(t, messages.Delete(ctx, first.ID))
-	third, found, err := messages.Claim(ctx)
+	third, found, err := claimOne(ctx, messages)
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, changed.LastEvent(), decode(third))
@@ -294,20 +302,19 @@ func TestOutbox_ConcurrentWorkersKeepTheOrderOfEvents(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for delivered.Load() < total*3 {
-				message, found, err := messages.Claim(ctx)
+				batch, err := messages.Claim(ctx, 5)
 				if !assert.NoError(t, err) {
 					return
 				}
-				if !found {
-					continue
+				for _, message := range batch {
+					var event order.Event
+					assert.NoError(t, json.Unmarshal(message.Payload, &event))
+					mu.Lock()
+					versions[event.OrderID] = append(versions[event.OrderID], event.Version)
+					mu.Unlock()
+					assert.NoError(t, messages.Delete(ctx, message.ID))
+					delivered.Add(1)
 				}
-				var event order.Event
-				assert.NoError(t, json.Unmarshal(message.Payload, &event))
-				mu.Lock()
-				versions[event.OrderID] = append(versions[event.OrderID], event.Version)
-				mu.Unlock()
-				assert.NoError(t, messages.Delete(ctx, message.ID))
-				delivered.Add(1)
 			}
 		}()
 	}
@@ -335,11 +342,13 @@ func TestOutbox_ConcurrentWorkersClaimEveryMessageOnce(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for {
-				message, found, err := messages.Claim(ctx)
-				if !assert.NoError(t, err) || !found {
+				batch, err := messages.Claim(ctx, 7)
+				if !assert.NoError(t, err) || len(batch) == 0 {
 					return
 				}
-				claimed <- message.ID
+				for _, message := range batch {
+					claimed <- message.ID
+				}
 			}
 		}()
 	}
@@ -352,6 +361,62 @@ func TestOutbox_ConcurrentWorkersClaimEveryMessageOnce(t *testing.T) {
 		seen[id] = true
 	}
 	assert.Len(t, seen, total)
+}
+
+func TestOutbox_BatchHoldsOneMessagePerKey(t *testing.T) {
+	orders, messages := newOutbox(t)
+	ctx := context.Background()
+
+	first, err := orders.Create(ctx, newOrder(t))
+	require.NoError(t, err)
+	for _, next := range []order.Status{order.StatusProcessing, order.StatusCompleted} {
+		require.NoError(t, first.ChangeStatus(next, time.Now().UTC()))
+		first, err = orders.Update(ctx, first)
+		require.NoError(t, err)
+	}
+	_, err = orders.Create(ctx, newOrder(t))
+	require.NoError(t, err)
+	require.NoError(t, orders.ScheduleRelease(ctx, uuid.NewString(), 0))
+	require.NoError(t, orders.ScheduleRelease(ctx, uuid.NewString(), 0))
+	require.NoError(t, orders.ScheduleRelease(ctx, uuid.NewString(), time.Hour))
+
+	versions := func(batch []outbox.Message) map[string]int {
+		seen := map[string]int{}
+		for _, message := range batch {
+			if message.Kind != outbox.KindOrderEvent {
+				continue
+			}
+			var event order.Event
+			require.NoError(t, json.Unmarshal(message.Payload, &event))
+			_, repeated := seen[message.Key]
+			require.False(t, repeated, "two events of order %s in one batch", message.Key)
+			seen[message.Key] = event.Version
+		}
+		return seen
+	}
+
+	batch, err := messages.Claim(ctx, 100)
+	require.NoError(t, err)
+	assert.Len(t, batch, 4, "the first event of each order and two due releases")
+	assert.Equal(t, map[string]int{"1": 1, "2": 1}, versions(batch))
+
+	hidden, err := messages.Claim(ctx, 100)
+	require.NoError(t, err)
+	assert.Empty(t, hidden, "later events wait until the first ones are deleted")
+
+	ids := make([]int64, 0, len(batch))
+	for _, message := range batch {
+		ids = append(ids, message.ID)
+	}
+	require.NoError(t, messages.Delete(ctx, ids...))
+
+	next, err := messages.Claim(ctx, 100)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{"1": 2}, versions(next))
+
+	limited, err := messages.Claim(ctx, 0)
+	require.NoError(t, err)
+	assert.Empty(t, limited)
 }
 
 func TestOutbox_KeepsTheTraceOfTheRequest(t *testing.T) {
@@ -371,7 +436,7 @@ func TestOutbox_KeepsTheTraceOfTheRequest(t *testing.T) {
 
 	seen := map[string]int{}
 	for {
-		message, found, err := messages.Claim(context.Background())
+		message, found, err := claimOne(context.Background(), messages)
 		require.NoError(t, err)
 		if !found {
 			break
@@ -392,7 +457,7 @@ func TestOutbox_Metrics(t *testing.T) {
 
 	require.NoError(t, orders.ScheduleRelease(ctx, uuid.NewString(), time.Hour))
 	require.NoError(t, orders.ScheduleRelease(ctx, uuid.NewString(), 0))
-	_, claimed, err := messages.Claim(ctx)
+	_, claimed, err := claimOne(ctx, messages)
 	require.NoError(t, err)
 	require.True(t, claimed)
 	_, err = orders.Create(ctx, newOrder(t))
@@ -450,7 +515,7 @@ func TestOutbox_OrderAndReleaseNeverBothHappen(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			message, found, err := messages.Claim(ctx)
+			message, found, err := claimOne(ctx, messages)
 			assert.NoError(t, err)
 			released = found && message.Kind == outbox.KindReleaseReservation
 		}()

@@ -17,12 +17,20 @@ import (
 
 const reservationID = "0193b0a6-7c1e-7000-8000-000000000001"
 
+func claimOne(ctx context.Context, store outbox.Store) (outbox.Message, bool, error) {
+	messages, err := store.Claim(ctx, 1)
+	if err != nil || len(messages) == 0 {
+		return outbox.Message{}, false, err
+	}
+	return messages[0], true, nil
+}
+
 func drain(t *testing.T, repository *memory.OrderRepository) map[string][]outbox.Message {
 	t.Helper()
 
 	messages := map[string][]outbox.Message{}
 	for {
-		message, found, err := repository.Claim(context.Background())
+		message, found, err := claimOne(context.Background(), repository)
 		require.NoError(t, err)
 		if !found {
 			return messages
@@ -56,7 +64,7 @@ func TestOrderRepository_OrderTakesOverScheduledRelease(t *testing.T) {
 
 		repository := memory.NewOrderRepository()
 		require.NoError(t, repository.ScheduleRelease(ctx, reservationID, 0))
-		_, started, err := repository.Claim(ctx)
+		_, started, err := claimOne(ctx, repository)
 		require.NoError(t, err)
 		require.True(t, started)
 
@@ -80,7 +88,7 @@ func TestOrderRepository_OrderTakesOverScheduledRelease(t *testing.T) {
 		require.NoError(t, repository.ScheduleRelease(ctx, reservationID, 0))
 		require.NoError(t, repository.DropRelease(ctx, reservationID))
 
-		_, found, err := repository.Claim(ctx)
+		_, found, err := claimOne(ctx, repository)
 		require.NoError(t, err)
 		assert.False(t, found)
 	})
@@ -97,7 +105,7 @@ func TestOrderRepository_Outbox(t *testing.T) {
 		repository := memory.NewOrderRepository()
 		require.NoError(t, repository.ScheduleRelease(ctx, reservationID, time.Hour))
 
-		_, found, err := repository.Claim(ctx)
+		_, found, err := claimOne(ctx, repository)
 		require.NoError(t, err)
 		assert.False(t, found)
 	})
@@ -108,12 +116,12 @@ func TestOrderRepository_Outbox(t *testing.T) {
 		repository := memory.NewOrderRepository()
 		require.NoError(t, repository.ScheduleRelease(ctx, reservationID, 0))
 
-		claimed, found, err := repository.Claim(ctx)
+		claimed, found, err := claimOne(ctx, repository)
 		require.NoError(t, err)
 		require.True(t, found)
 		assert.Equal(t, outbox.Message{ID: 1, Kind: outbox.KindReleaseReservation, Key: reservationID, Attempts: 1}, claimed)
 
-		_, found, err = repository.Claim(ctx)
+		_, found, err = claimOne(ctx, repository)
 		require.NoError(t, err)
 		assert.False(t, found)
 
@@ -159,24 +167,24 @@ func TestOrderRepository_OrderEvents(t *testing.T) {
 		return event
 	}
 
-	first, found, err := repository.Claim(ctx)
+	first, found, err := claimOne(ctx, repository)
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, outbox.KindOrderEvent, first.Kind)
 	assert.Equal(t, "1", first.Key)
 	assert.Equal(t, order.EventCreated, decode(first).Type)
 
-	second, found, err := repository.Claim(ctx)
+	second, found, err := claimOne(ctx, repository)
 	require.NoError(t, err)
 	require.True(t, found)
 	assert.Equal(t, other.ID, decode(second).OrderID, "the next event of order 1 must wait for the first one")
 
-	_, found, err = repository.Claim(ctx)
+	_, found, err = claimOne(ctx, repository)
 	require.NoError(t, err)
 	assert.False(t, found)
 
 	require.NoError(t, repository.Delete(ctx, first.ID))
-	third, found, err := repository.Claim(ctx)
+	third, found, err := claimOne(ctx, repository)
 	require.NoError(t, err)
 	require.True(t, found)
 	changed := decode(third)

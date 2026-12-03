@@ -145,29 +145,33 @@ func (r *OrderRepository) DropRelease(_ context.Context, reservationID string) e
 	return nil
 }
 
-func (r *OrderRepository) Claim(context.Context) (outbox.Message, bool, error) {
+func (r *OrderRepository) Claim(_ context.Context, limit int) ([]outbox.Message, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	now := time.Now()
+	var claimed []outbox.Message
 	for i := range r.messages {
-		claimed := &r.messages[i]
-		if claimed.availableAt.After(now) || r.hasEarlier(i) {
+		if len(claimed) == limit {
+			break
+		}
+		next := &r.messages[i]
+		if next.availableAt.After(now) || r.hasEarlier(i) {
 			continue
 		}
-		claimed.availableAt = now.Add(5 * time.Second << min(claimed.Attempts, 6))
-		claimed.Attempts++
-		return claimed.Message, true, nil
+		next.availableAt = now.Add(5 * time.Second << min(next.Attempts, 6))
+		next.Attempts++
+		claimed = append(claimed, next.Message)
 	}
-	return outbox.Message{}, false, nil
+	return claimed, nil
 }
 
-func (r *OrderRepository) Delete(_ context.Context, id int64) error {
+func (r *OrderRepository) Delete(_ context.Context, ids ...int64) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	r.messages = slices.DeleteFunc(r.messages, func(item message) bool {
-		return item.ID == id
+		return slices.Contains(ids, item.ID)
 	})
 	return nil
 }

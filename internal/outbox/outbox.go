@@ -22,15 +22,16 @@ type Message struct {
 // Store keeps messages for other systems in the database of the service, so
 // a message is saved in the same transaction as the change it follows from.
 //
-// Claim hands out one due message and hides it from other workers until its
-// next attempt. Every claim doubles the pause, so a message whose delivery
-// failed or whose worker died comes back by itself. Messages of one kind with
-// the same key are handed out strictly in the order they were saved: the next
-// one waits until the previous one is deleted. Delete removes a message that
-// was delivered.
+// Claim hands out up to limit due messages and hides them from other workers
+// until their next attempt. Every claim doubles the pause, so a message whose
+// delivery failed or whose worker died comes back by itself. Messages of one
+// kind with the same key are handed out strictly in the order they were
+// saved: the next one waits until the previous one is deleted, so one batch
+// never holds two of them and its messages can be delivered in parallel.
+// Delete removes messages that were delivered.
 type Store interface {
-	Claim(ctx context.Context) (Message, bool, error)
-	Delete(ctx context.Context, id int64) error
+	Claim(ctx context.Context, limit int) ([]Message, error)
+	Delete(ctx context.Context, ids ...int64) error
 }
 
 // Handler delivers a message. It must be safe to call twice for the same

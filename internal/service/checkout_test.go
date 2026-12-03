@@ -60,12 +60,20 @@ func (s *fakeStock) Reserve(_ context.Context, reservationID string, items []ord
 	return priced, nil
 }
 
+func claimOne(ctx context.Context, store outbox.Store) (outbox.Message, bool, error) {
+	messages, err := store.Claim(ctx, 1)
+	if err != nil || len(messages) == 0 {
+		return outbox.Message{}, false, err
+	}
+	return messages[0], true, nil
+}
+
 func drain(t *testing.T, repository *memory.OrderRepository) map[string][]string {
 	t.Helper()
 
 	keys := map[string][]string{}
 	for {
-		message, found, err := repository.Claim(context.Background())
+		message, found, err := claimOne(context.Background(), repository)
 		require.NoError(t, err)
 		if !found {
 			return keys
@@ -211,7 +219,7 @@ func TestOrderService_Checkout_ReservationExpiresBeforeTheOrderIsSaved(t *testin
 	cart := &fakeCart{items: []order.StockItem{{ProductID: 1, Quantity: 2}}}
 	stock := &fakeStock{onReserve: func() {
 		require.Eventually(t, func() bool {
-			_, started, err := repository.Claim(context.Background())
+			_, started, err := claimOne(context.Background(), repository)
 			return err == nil && started
 		}, time.Second, time.Millisecond)
 	}}
