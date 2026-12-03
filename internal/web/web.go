@@ -9,6 +9,8 @@ import (
 //go:embed static
 var files embed.FS
 
+const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
 // Handler serves the storefront and the operator console. The pages are built
 // into the binary, so the gateway needs no files next to it.
 func Handler() http.Handler {
@@ -19,7 +21,11 @@ func Handler() http.Handler {
 	server := http.FileServerFS(static)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-cache")
+		header := w.Header()
+		header.Set("Cache-Control", "no-cache")
+		header.Set("Content-Security-Policy", contentSecurityPolicy)
+		header.Set("X-Content-Type-Options", "nosniff")
+		header.Set("Referrer-Policy", "no-referrer")
 		server.ServeHTTP(w, r)
 	})
 }

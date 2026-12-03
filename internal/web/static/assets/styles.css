@@ -44,7 +44,7 @@ button, input, select {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -81,6 +81,8 @@ button, input, select {
   color: var(--muted);
 }
 
+.nav a:hover { color: var(--ink); }
+
 .nav a[aria-current="page"] {
   color: var(--ink);
   border-bottom-color: var(--accent);
@@ -91,6 +93,7 @@ button, input, select {
   align-items: center;
   gap: 16px;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 h1 {
@@ -236,6 +239,21 @@ h2 {
 
 .lines li:last-child { border-bottom: 0; }
 
+.lines .problem {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.lines .problem .button.plain { padding: 0; }
+
+.note {
+  color: var(--muted);
+  font-size: 14px;
+  margin: 0 0 12px;
+}
+
 .total {
   display: flex;
   justify-content: space-between;
@@ -268,6 +286,14 @@ tbody tr.clickable { cursor: pointer; }
 tbody tr.clickable:hover td { background: var(--page); }
 tbody tr.open td { background: var(--page); border-bottom-color: transparent; }
 tbody tr.fresh td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+
+.expand {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
 
 .details td { background: var(--page); padding: 4px 12px 20px; }
 
@@ -305,7 +331,10 @@ select {
   background-position: calc(100% - 18px) 17px, calc(100% - 13px) 17px;
   background-size: 5px 5px;
   background-repeat: no-repeat;
+  cursor: pointer;
 }
+
+select:hover { border-color: var(--ink); }
 
 .form {
   max-width: 380px;
