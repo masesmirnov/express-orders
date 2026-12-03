@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	_ "google.golang.org/grpc/health"
 	healthv1 "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -23,17 +24,26 @@ var (
 	ErrUnavailable     = errors.New("service is unavailable")
 )
 
-// Dial prepares a connection to an internal gRPC service. The connection is
-// established lazily on the first call. Every call carries the request id and
-// the trace of the request it belongs to.
+// Dial prepares a connection to the named gRPC service at address. The
+// connection is established lazily on the first call. Every call carries the
+// request id and the trace of the request it belongs to.
+//
+// Calls are spread over every address the name resolves to, and each address
+// is used only while the server there reports the named service as serving.
+// When a server goes away and its address is given to another service, the
+// client notices that the new owner does not serve what it needs, stops
+// sending calls there and looks the name up again.
 //
 // Service config lookup is disabled: by default the client asks DNS for a TXT
 // record with settings, and in a network whose DNS does not answer such
 // queries the first call waits for that lookup to time out.
-func Dial(address string, extra ...grpc.DialOption) (*grpc.ClientConn, error) {
+func Dial(address, service string, extra ...grpc.DialOption) (*grpc.ClientConn, error) {
 	options := append([]grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDisableServiceConfig(),
+		grpc.WithDefaultServiceConfig(fmt.Sprintf(
+			`{"loadBalancingConfig": [{"round_robin": {}}], "healthCheckConfig": {"serviceName": %q}}`, service,
+		)),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler(otelgrpc.WithFilter(filters.Not(filters.HealthCheck())))),
 		grpc.WithUnaryInterceptor(forwardRequestID),
 	}, extra...)
@@ -45,17 +55,23 @@ func Dial(address string, extra ...grpc.DialOption) (*grpc.ClientConn, error) {
 	return connection, nil
 }
 
-// Health reports whether the service behind the connection is serving.
+// Health reports whether the named gRPC service behind the connection is
+// serving. Asking by name catches a connection that has reached a live server
+// of another service.
 type Health struct {
-	client healthv1.HealthClient
+	client  healthv1.HealthClient
+	service string
 }
 
-func NewHealth(connection grpc.ClientConnInterface) Health {
-	return Health{client: healthv1.NewHealthClient(connection)}
+func NewHealth(connection grpc.ClientConnInterface, service string) Health {
+	return Health{client: healthv1.NewHealthClient(connection), service: service}
 }
 
 func (h Health) Ping(ctx context.Context) error {
-	response, err := h.client.Check(ctx, &healthv1.HealthCheckRequest{})
+	response, err := h.client.Check(ctx, &healthv1.HealthCheckRequest{Service: h.service})
+	if status.Code(err) == codes.NotFound {
+		return fmt.Errorf("%w: the server does not know %s", ErrUnavailable, h.service)
+	}
 	if err != nil {
 		return translate(err)
 	}

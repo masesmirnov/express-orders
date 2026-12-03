@@ -44,6 +44,7 @@ func dialWithMetrics(t *testing.T, registry *prometheus.Registry) *grpc.ClientCo
 	)
 	catalogv1.RegisterCatalogServiceServer(server, grpcserver.NewCatalogServer(catalog.NewService(products)))
 	cartv1.RegisterCartServiceServer(server, grpcserver.NewCartServer(cart.NewService(memory.NewCartRepository())))
+	grpcserver.EnableHealth(server)
 
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = server.Serve(listener) }()
@@ -182,8 +183,14 @@ func TestCartServer(t *testing.T) {
 func TestHealth(t *testing.T) {
 	t.Parallel()
 
-	response, err := healthv1.NewHealthClient(dial(t)).Check(context.Background(), &healthv1.HealthCheckRequest{})
+	client := healthv1.NewHealthClient(dial(t))
 
-	require.NoError(t, err)
-	assert.Equal(t, healthv1.HealthCheckResponse_SERVING, response.GetStatus())
+	for _, service := range []string{"", "catalog.v1.CatalogService", "cart.v1.CartService"} {
+		response, err := client.Check(context.Background(), &healthv1.HealthCheckRequest{Service: service})
+		require.NoError(t, err)
+		assert.Equal(t, healthv1.HealthCheckResponse_SERVING, response.GetStatus(), service)
+	}
+
+	_, err := client.Check(context.Background(), &healthv1.HealthCheckRequest{Service: "orders.v1.OrderService"})
+	assert.Equal(t, codes.NotFound, status.Code(err))
 }

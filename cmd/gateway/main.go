@@ -13,6 +13,8 @@ import (
 
 	"github.com/masesmirnov/express-orders/internal/auth"
 	"github.com/masesmirnov/express-orders/internal/config"
+	cartv1 "github.com/masesmirnov/express-orders/internal/gen/cart/v1"
+	catalogv1 "github.com/masesmirnov/express-orders/internal/gen/catalog/v1"
 	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/handler"
 	"github.com/masesmirnov/express-orders/internal/httpserver"
@@ -58,13 +60,13 @@ func run() error {
 		return fmt.Errorf("parse ORDERS_URL: %w", err)
 	}
 
-	catalogConn, err := grpcclient.Dial(cfg.CatalogAddr)
+	catalogConn, err := grpcclient.Dial(cfg.CatalogAddr, catalogv1.CatalogService_ServiceDesc.ServiceName)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = catalogConn.Close() }()
 
-	cartConn, err := grpcclient.Dial(cfg.CartAddr)
+	cartConn, err := grpcclient.Dial(cfg.CartAddr, cartv1.CartService_ServiceDesc.ServiceName)
 	if err != nil {
 		return err
 	}
@@ -79,8 +81,8 @@ func run() error {
 		Tokens:  tokens,
 		Orders:  handler.NewOrdersProxy(ordersURL),
 		Backends: handler.Pingers{
-			grpcclient.NewHealth(catalogConn),
-			grpcclient.NewHealth(cartConn),
+			grpcclient.NewHealth(catalogConn, catalogv1.CatalogService_ServiceDesc.ServiceName),
+			grpcclient.NewHealth(cartConn, cartv1.CartService_ServiceDesc.ServiceName),
 			httpserver.ReadyEndpoint(ordersURL.JoinPath("ready").String()),
 		},
 		Logger:         logger,

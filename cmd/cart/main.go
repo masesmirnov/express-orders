@@ -70,6 +70,7 @@ func run() error {
 	server := grpcserver.New(logger, metrics)
 	service := cart.NewService(postgres.NewCartRepository(pool))
 	cartv1.RegisterCartServiceServer(server, grpcserver.NewCartServer(service))
+	grpcserver.EnableHealth(server)
 
 	err = grpcserver.Serve(ctx, server, cfg.GRPCAddr, cfg.ShutdownTimeout, logger)
 

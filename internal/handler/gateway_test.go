@@ -60,12 +60,13 @@ func newGateway(t *testing.T) http.Handler {
 	)
 	catalogv1.RegisterCatalogServiceServer(backend, grpcserver.NewCatalogServer(catalog.NewService(products)))
 	cartv1.RegisterCartServiceServer(backend, grpcserver.NewCartServer(cart.NewService(memory.NewCartRepository())))
+	grpcserver.EnableHealth(backend)
 
 	listener := bufconn.Listen(1 << 20)
 	go func() { _ = backend.Serve(listener) }()
 	t.Cleanup(backend.Stop)
 
-	connection, err := grpcclient.Dial("passthrough:///bufnet",
+	connection, err := grpcclient.Dial("passthrough:///bufnet", catalogv1.CatalogService_ServiceDesc.ServiceName,
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			return listener.DialContext(ctx)
 		}),
@@ -114,11 +115,15 @@ func newGateway(t *testing.T) http.Handler {
 	require.NoError(t, err)
 
 	return handler.NewGatewayRouter(handler.GatewayDependencies{
-		Catalog:        catalogClient,
-		Cart:           cartClient,
-		Tokens:         tokens,
-		Orders:         handler.NewOrdersProxy(ordersURL),
-		Backends:       handler.Pingers{grpcclient.NewHealth(connection), storage{}},
+		Catalog: catalogClient,
+		Cart:    cartClient,
+		Tokens:  tokens,
+		Orders:  handler.NewOrdersProxy(ordersURL),
+		Backends: handler.Pingers{
+			grpcclient.NewHealth(connection, catalogv1.CatalogService_ServiceDesc.ServiceName),
+			grpcclient.NewHealth(connection, cartv1.CartService_ServiceDesc.ServiceName),
+			storage{},
+		},
 		Logger:         logger,
 		Metrics:        prometheus.NewRegistry(),
 		RequestTimeout: time.Second,
