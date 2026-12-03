@@ -6,6 +6,12 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/masesmirnov/express-orders/internal/telemetry"
 )
 
 const (
@@ -79,11 +85,21 @@ func (w *Worker) deliver(ctx context.Context, message Message) {
 		return
 	}
 
+	ctx, span := otel.Tracer("outbox").Start(telemetry.ContinueTrace(ctx, message.TraceParent), "outbox "+message.Kind,
+		trace.WithAttributes(
+			attribute.String("outbox.key", message.Key),
+			attribute.Int("outbox.attempt", message.Attempts),
+		),
+	)
+	defer span.End()
+
 	deliveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deliveryTimeout)
 	defer cancel()
 
 	if err := handle(deliveryCtx, message); err != nil {
 		w.deliveries.WithLabelValues(message.Kind, "failed").Inc()
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "message was not delivered")
 		logger.WarnContext(ctx, "outbox message was not delivered and will be retried", slog.String("error", err.Error()))
 		return
 	}

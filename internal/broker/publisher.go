@@ -7,6 +7,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"github.com/masesmirnov/express-orders/internal/outbox"
+	"github.com/masesmirnov/express-orders/internal/telemetry"
 )
 
 type Publisher struct {
@@ -29,9 +30,13 @@ func NewPublisher(brokers []string, topic string) (*Publisher, error) {
 
 // Publish sends the message and waits until the broker has stored it. The
 // message key becomes the record key, so messages with one key go to one
-// partition and keep their order.
+// partition and keep their order. The traceparent header lets a consumer
+// continue the trace of the request that caused the message.
 func (p *Publisher) Publish(ctx context.Context, message outbox.Message) error {
 	record := &kgo.Record{Key: []byte(message.Key), Value: message.Payload}
+	if traceparent := telemetry.TraceParent(ctx); traceparent != "" {
+		record.Headers = []kgo.RecordHeader{{Key: "traceparent", Value: []byte(traceparent)}}
+	}
 	if err := p.client.ProduceSync(ctx, record).FirstErr(); err != nil {
 		return fmt.Errorf("publish to Kafka: %w", err)
 	}

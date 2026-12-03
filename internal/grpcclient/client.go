@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc/filters"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -22,17 +24,21 @@ var (
 )
 
 // Dial prepares a connection to an internal gRPC service. The connection is
-// established lazily on the first call.
+// established lazily on the first call. Every call carries the request id and
+// the trace of the request it belongs to.
 //
 // Service config lookup is disabled: by default the client asks DNS for a TXT
 // record with settings, and in a network whose DNS does not answer such
 // queries the first call waits for that lookup to time out.
-func Dial(address string) (*grpc.ClientConn, error) {
-	connection, err := grpc.NewClient(address,
+func Dial(address string, extra ...grpc.DialOption) (*grpc.ClientConn, error) {
+	options := append([]grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDisableServiceConfig(),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler(otelgrpc.WithFilter(filters.Not(filters.HealthCheck())))),
 		grpc.WithUnaryInterceptor(forwardRequestID),
-	)
+	}, extra...)
+
+	connection, err := grpc.NewClient(address, options...)
 	if err != nil {
 		return nil, fmt.Errorf("create gRPC client for %s: %w", address, err)
 	}

@@ -59,6 +59,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		logger:  deps.Logger,
 	}
 	router := chi.NewRouter()
+	router.Use(tracingMiddleware())
 	router.Use(newHTTPMetrics(deps.Metrics).middleware)
 	router.Use(requestIDMiddleware)
 	router.Use(requestLoggingMiddleware(deps.Logger))

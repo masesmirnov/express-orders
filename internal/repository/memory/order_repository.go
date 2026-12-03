@@ -10,6 +10,7 @@ import (
 
 	"github.com/masesmirnov/express-orders/internal/order"
 	"github.com/masesmirnov/express-orders/internal/outbox"
+	"github.com/masesmirnov/express-orders/internal/telemetry"
 )
 
 type message struct {
@@ -33,7 +34,7 @@ func NewOrderRepository() *OrderRepository {
 	}
 }
 
-func (r *OrderRepository) Create(_ context.Context, value order.Order) (order.Order, error) {
+func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.Order, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -51,7 +52,7 @@ func (r *OrderRepository) Create(_ context.Context, value order.Order) (order.Or
 	value.ID = r.nextID
 	r.nextID++
 	r.items = append(r.items, clone(value))
-	r.addEvent(value)
+	r.addEvent(ctx, value)
 	return value, nil
 }
 
@@ -105,7 +106,7 @@ func (r *OrderRepository) List(_ context.Context, filter order.ListFilter) ([]or
 	return orders, nil
 }
 
-func (r *OrderRepository) Update(_ context.Context, value order.Order) (order.Order, error) {
+func (r *OrderRepository) Update(ctx context.Context, value order.Order) (order.Order, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -119,18 +120,18 @@ func (r *OrderRepository) Update(_ context.Context, value order.Order) (order.Or
 
 	value.Version++
 	r.items[index] = clone(value)
-	r.addEvent(value)
+	r.addEvent(ctx, value)
 	if value.Status == order.StatusCancelled && value.ReservationID != "" {
-		r.addRelease(value.ReservationID, 0)
+		r.addRelease(ctx, value.ReservationID, 0)
 	}
 	return value, nil
 }
 
-func (r *OrderRepository) ScheduleRelease(_ context.Context, reservationID string, after time.Duration) error {
+func (r *OrderRepository) ScheduleRelease(ctx context.Context, reservationID string, after time.Duration) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.addRelease(reservationID, after)
+	r.addRelease(ctx, reservationID, after)
 	return nil
 }
 
@@ -171,19 +172,20 @@ func (r *OrderRepository) Delete(_ context.Context, id int64) error {
 	return nil
 }
 
-func (r *OrderRepository) addRelease(reservationID string, after time.Duration) {
-	r.addMessage(outbox.Message{Kind: outbox.KindReleaseReservation, Key: reservationID}, after)
+func (r *OrderRepository) addRelease(ctx context.Context, reservationID string, after time.Duration) {
+	r.addMessage(ctx, outbox.Message{Kind: outbox.KindReleaseReservation, Key: reservationID}, after)
 }
 
-func (r *OrderRepository) addEvent(value order.Order) {
+func (r *OrderRepository) addEvent(ctx context.Context, value order.Order) {
 	payload, err := json.Marshal(value.LastEvent())
 	if err != nil {
 		panic(err)
 	}
-	r.addMessage(outbox.Message{Kind: outbox.KindOrderEvent, Key: strconv.FormatInt(value.ID, 10), Payload: payload}, 0)
+	r.addMessage(ctx, outbox.Message{Kind: outbox.KindOrderEvent, Key: strconv.FormatInt(value.ID, 10), Payload: payload}, 0)
 }
 
-func (r *OrderRepository) addMessage(added outbox.Message, after time.Duration) {
+func (r *OrderRepository) addMessage(ctx context.Context, added outbox.Message, after time.Duration) {
+	added.TraceParent = telemetry.TraceParent(ctx)
 	added.ID = r.nextMessageID
 	r.nextMessageID++
 	r.messages = append(r.messages, message{Message: added, availableAt: time.Now().Add(after)})

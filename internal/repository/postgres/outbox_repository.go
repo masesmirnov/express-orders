@@ -38,8 +38,8 @@ func (r *OutboxRepository) Claim(ctx context.Context) (outbox.Message, bool, err
 		     LIMIT 1
 		     FOR UPDATE SKIP LOCKED
 		 )
-		 RETURNING id, kind, key, payload, attempts`,
-	).Scan(&message.ID, &message.Kind, &message.Key, &message.Payload, &message.Attempts)
+		 RETURNING id, kind, key, payload, attempts, traceparent`,
+	).Scan(&message.ID, &message.Kind, &message.Key, &message.Payload, &message.Attempts, &message.TraceParent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return outbox.Message{}, false, nil
 	}

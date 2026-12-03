@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/masesmirnov/express-orders/internal/auth"
 	"github.com/masesmirnov/express-orders/internal/catalog"
@@ -56,6 +57,7 @@ func NewGatewayRouter(deps GatewayDependencies) http.Handler {
 		logger:  deps.Logger,
 	}
 	router := chi.NewRouter()
+	router.Use(tracingMiddleware())
 	router.Use(newHTTPMetrics(deps.Metrics).middleware)
 	router.Use(requestIDMiddleware)
 	router.Use(requestLoggingMiddleware(deps.Logger))
@@ -80,9 +82,11 @@ func NewGatewayRouter(deps GatewayDependencies) http.Handler {
 	return router
 }
 
-// NewOrdersProxy forwards requests to the order service and keeps the request id.
+// NewOrdersProxy forwards requests to the order service and keeps the request
+// id and the trace.
 func NewOrdersProxy(target *url.URL) http.Handler {
 	return &httputil.ReverseProxy{
+		Transport: otelhttp.NewTransport(http.DefaultTransport),
 		Rewrite: func(request *httputil.ProxyRequest) {
 			request.SetURL(target)
 			request.SetXForwarded()

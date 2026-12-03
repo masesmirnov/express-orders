@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc/filters"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
@@ -23,12 +25,15 @@ import (
 )
 
 func New(logger *slog.Logger, metrics prometheus.Registerer) *grpc.Server {
-	server := grpc.NewServer(grpc.ChainUnaryInterceptor(
-		metricsInterceptor(metrics),
-		loggingInterceptor(logger),
-		recoveryInterceptor(logger),
-		errorInterceptor(logger),
-	))
+	server := grpc.NewServer(
+		grpc.StatsHandler(otelgrpc.NewServerHandler(otelgrpc.WithFilter(filters.Not(filters.HealthCheck())))),
+		grpc.ChainUnaryInterceptor(
+			metricsInterceptor(metrics),
+			loggingInterceptor(logger),
+			recoveryInterceptor(logger),
+			errorInterceptor(logger),
+		),
+	)
 	healthv1.RegisterHealthServer(server, health.NewServer())
 	return server
 }

@@ -25,6 +25,7 @@ func NewPool(ctx context.Context, cfg PoolConfig) (*pgxpool.Pool, error) {
 	poolConfig.MaxConns = cfg.MaxConns
 	poolConfig.MinConns = cfg.MinConns
 	poolConfig.MaxConnLifetime = cfg.ConnMaxLifetime
+	poolConfig.ConnConfig.Tracer = newQueryTracer()
 
 	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()

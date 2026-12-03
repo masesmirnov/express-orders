@@ -13,6 +13,10 @@ type Message struct {
 	Key      string
 	Payload  []byte
 	Attempts int
+
+	// TraceParent names the request that saved the message, so its delivery
+	// shows up in the trace of that request.
+	TraceParent string
 }
 
 // Store keeps messages for other systems in the database of the service, so

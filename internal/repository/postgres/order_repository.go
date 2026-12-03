@@ -14,11 +14,12 @@ import (
 
 	"github.com/masesmirnov/express-orders/internal/order"
 	"github.com/masesmirnov/express-orders/internal/outbox"
+	"github.com/masesmirnov/express-orders/internal/telemetry"
 )
 
 const idempotencyKeyIndex = "orders_customer_id_idempotency_key_idx"
 
-const insertOrderEvent = `INSERT INTO outbox (kind, key, payload) VALUES ($1, $2, $3)`
+const insertOrderEvent = `INSERT INTO outbox (kind, key, payload, traceparent) VALUES ($1, $2, $3, $4)`
 
 type OrderRepository struct {
 	pool *pgxpool.Pool
@@ -83,7 +84,7 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 	if err != nil {
 		return order.Order{}, fmt.Errorf("encode order event: %w", err)
 	}
-	batch.Queue(insertOrderEvent, outbox.KindOrderEvent, strconv.FormatInt(value.ID, 10), event)
+	batch.Queue(insertOrderEvent, outbox.KindOrderEvent, strconv.FormatInt(value.ID, 10), event, telemetry.TraceParent(ctx))
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 		return order.Order{}, fmt.Errorf("insert order items, history and event: %w", err)
 	}
@@ -242,15 +243,15 @@ func (r *OrderRepository) Update(ctx context.Context, value order.Order) (order.
 	if err != nil {
 		return order.Order{}, fmt.Errorf("encode order event: %w", err)
 	}
-	if _, err := tx.Exec(ctx, insertOrderEvent, outbox.KindOrderEvent, strconv.FormatInt(value.ID, 10), event); err != nil {
+	if _, err := tx.Exec(ctx, insertOrderEvent, outbox.KindOrderEvent, strconv.FormatInt(value.ID, 10), event, telemetry.TraceParent(ctx)); err != nil {
 		return order.Order{}, fmt.Errorf("insert order event: %w", err)
 	}
 
 	if value.Status == order.StatusCancelled && value.ReservationID != "" {
 		_, err = tx.Exec(ctx,
-			`INSERT INTO outbox (kind, key)
-			 VALUES ($1, $2)`,
-			outbox.KindReleaseReservation, value.ReservationID,
+			`INSERT INTO outbox (kind, key, traceparent)
+			 VALUES ($1, $2, $3)`,
+			outbox.KindReleaseReservation, value.ReservationID, telemetry.TraceParent(ctx),
 		)
 		if err != nil {
 			return order.Order{}, fmt.Errorf("insert reservation release: %w", err)
@@ -265,9 +266,9 @@ func (r *OrderRepository) Update(ctx context.Context, value order.Order) (order.
 
 func (r *OrderRepository) ScheduleRelease(ctx context.Context, reservationID string, after time.Duration) error {
 	_, err := r.pool.Exec(ctx,
-		`INSERT INTO outbox (kind, key, available_at)
-		 VALUES ($1, $2, now() + $3::interval)`,
-		outbox.KindReleaseReservation, reservationID, after,
+		`INSERT INTO outbox (kind, key, available_at, traceparent)
+		 VALUES ($1, $2, now() + $3::interval, $4)`,
+		outbox.KindReleaseReservation, reservationID, after, telemetry.TraceParent(ctx),
 	)
 	if err != nil {
 		return fmt.Errorf("insert scheduled release: %w", err)

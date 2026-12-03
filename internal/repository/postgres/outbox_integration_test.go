@@ -21,6 +21,7 @@ import (
 	"github.com/masesmirnov/express-orders/internal/order"
 	"github.com/masesmirnov/express-orders/internal/outbox"
 	"github.com/masesmirnov/express-orders/internal/repository/postgres"
+	"github.com/masesmirnov/express-orders/internal/telemetry"
 )
 
 func newOutbox(t *testing.T) (*postgres.OrderRepository, *postgres.OutboxRepository) {
@@ -351,6 +352,35 @@ func TestOutbox_ConcurrentWorkersClaimEveryMessageOnce(t *testing.T) {
 		seen[id] = true
 	}
 	assert.Len(t, seen, total)
+}
+
+func TestOutbox_KeepsTheTraceOfTheRequest(t *testing.T) {
+	orders, messages := newOutbox(t)
+	const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
+	traced := telemetry.ContinueTrace(context.Background(), traceparent)
+
+	reserved := reservedOrder(t)
+	require.NoError(t, orders.ScheduleRelease(traced, reserved.ReservationID, time.Hour))
+	created, err := orders.Create(traced, reserved)
+	require.NoError(t, err)
+	require.NoError(t, created.ChangeStatus(order.StatusCancelled, time.Now().UTC()))
+	_, err = orders.Update(traced, created)
+	require.NoError(t, err)
+	_, err = orders.Create(context.Background(), newOrder(t))
+	require.NoError(t, err)
+
+	seen := map[string]int{}
+	for {
+		message, found, err := messages.Claim(context.Background())
+		require.NoError(t, err)
+		if !found {
+			break
+		}
+		seen[message.TraceParent]++
+		require.NoError(t, messages.Delete(context.Background(), message.ID))
+	}
+
+	assert.Equal(t, map[string]int{traceparent: 3, "": 1}, seen)
 }
 
 func TestOutbox_Metrics(t *testing.T) {

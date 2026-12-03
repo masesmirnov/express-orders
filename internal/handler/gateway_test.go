@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/masesmirnov/express-orders/internal/auth"
@@ -66,11 +65,10 @@ func newGateway(t *testing.T) http.Handler {
 	go func() { _ = backend.Serve(listener) }()
 	t.Cleanup(backend.Stop)
 
-	connection, err := grpc.NewClient("passthrough:///bufnet",
+	connection, err := grpcclient.Dial("passthrough:///bufnet",
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			return listener.DialContext(ctx)
 		}),
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = connection.Close() })
