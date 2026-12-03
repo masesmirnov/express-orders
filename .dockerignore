@@ -5,3 +5,6 @@
 coverage.out
 docker-compose.yml
 Dockerfile
+deploy
+loadtest
+docs/img
