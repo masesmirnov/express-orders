@@ -5,6 +5,7 @@ import { Counter } from 'k6/metrics';
 const BASE = __ENV.BASE_URL || 'http://localhost:8080';
 const BUYERS = Number(__ENV.BUYERS || 50);
 const PRODUCTS = Number(__ENV.PRODUCTS || 500);
+const FIRST_PRODUCT = Number(__ENV.FIRST_PRODUCT || 11);
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 const created = new Counter('orders_created');
@@ -56,7 +57,7 @@ export function setup() {
 export default function (data) {
   const buyer = { ...JSON_HEADERS, Authorization: `Bearer ${data.tokens[(__VU - 1) % data.tokens.length]}` };
   const operator = { ...JSON_HEADERS, Authorization: `Bearer ${data.operator}` };
-  const product = 11 + Math.floor(Math.random() * PRODUCTS);
+  const product = FIRST_PRODUCT + Math.floor(Math.random() * PRODUCTS);
 
   const put = http.put(`${BASE}/api/v1/cart/items/${product}`, JSON.stringify({ quantity: 1 }), { headers: buyer, tags: { step: 'cart' } });
   check(put, { 'item is in the cart': (r) => r.status === 200 });

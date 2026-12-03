@@ -14,7 +14,7 @@ export TEST_KAFKA_BROKERS
 INTEGRATION = ./internal/repository/postgres/... ./internal/broker/...
 
 BUF = go run github.com/bufbuild/buf/cmd/buf@v1.75.0
-K6 = docker run --rm -i --network express-orders_default --env-file .env -e BASE_URL=http://gateway:8080 -e RATE=$(RATE) -e DURATION=$(DURATION) -e BUYERS=$(BUYERS) -v "$(CURDIR)/loadtest:/scripts:ro" grafana/k6:2.4.0 run
+K6 = docker run --rm -i --network express-orders_default --env-file .env -e BASE_URL=http://gateway:8080 -e RATE=$(RATE) -e DURATION=$(DURATION) -e BUYERS=$(BUYERS) -e PRODUCTS=$(PRODUCTS) -e FIRST_PRODUCT=$(FIRST_PRODUCT) -v "$(CURDIR)/loadtest:/scripts:ro" grafana/k6:2.4.0 run
 
 .PHONY: up down db-up run build test test-integration race cover fmt vet lint proto swagger check migrate-up migrate-down migrate-status load-browse load-checkout load-last-items
 
