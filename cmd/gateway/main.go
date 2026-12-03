@@ -82,7 +82,7 @@ func run() error {
 		Catalog: grpcclient.NewCatalog(catalogConn),
 		Cart:    grpcclient.NewCart(cartConn),
 		Tokens:  tokens,
-		Orders:  handler.NewOrdersProxy(ordersURL),
+		Orders:  handler.NewOrdersProxy(ordersURL, logger),
 		Pages:   web.Handler(),
 		Backends: handler.Pingers{
 			grpcclient.NewHealth(catalogConn, catalogv1.CatalogService_ServiceDesc.ServiceName),
@@ -94,10 +94,12 @@ func run() error {
 		RequestTimeout: cfg.RequestTimeout,
 	}
 
+	var endStreams func()
 	feedStopped := make(chan struct{})
 	if len(cfg.KafkaBrokers) > 0 {
 		hub := events.NewHub()
 		deps.Events = hub
+		endStreams = hub.Close
 		go func() {
 			defer close(feedStopped)
 			if err := broker.Follow(ctx, cfg.KafkaBrokers, cfg.KafkaTopic, func(payload []byte) { hub.Publish(payload) }, logger); err != nil {
@@ -112,6 +114,7 @@ func run() error {
 		Address:         cfg.HTTPAddr,
 		RequestTimeout:  cfg.RequestTimeout,
 		ShutdownTimeout: cfg.ShutdownTimeout,
+		OnShutdown:      endStreams,
 	}, logger)
 
 	stop()

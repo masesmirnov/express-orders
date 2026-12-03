@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,7 +52,11 @@ func (s *OrderService) Create(ctx context.Context, actor order.Actor, input orde
 		return found, err
 	}
 
-	fresh, err := order.New(actor.UserID, input.Items, now())
+	items := slices.Clone(input.Items)
+	for i := range items {
+		items[i].ProductID = 0
+	}
+	fresh, err := order.New(actor.UserID, items, now())
 	if err != nil {
 		return order.Order{}, err
 	}
@@ -186,7 +191,6 @@ func (s *OrderService) History(ctx context.Context, actor order.Actor, id int64)
 	return found.History, nil
 }
 
-// findByKey returns the order already created for this idempotency key.
 func (s *OrderService) findByKey(ctx context.Context, actor order.Actor, key string) (order.Order, bool, error) {
 	if key == "" {
 		return order.Order{}, false, nil
@@ -205,8 +209,6 @@ func (s *OrderService) findByKey(ctx context.Context, actor order.Actor, key str
 	return found, true, nil
 }
 
-// save stores a new order. When a concurrent request with the same
-// idempotency key wins, it returns that order and created is false.
 func (s *OrderService) save(ctx context.Context, fresh order.Order) (saved order.Order, created bool, err error) {
 	saved, err = s.repository.Create(ctx, fresh)
 	if errors.Is(err, order.ErrDuplicateRequest) {
@@ -222,9 +224,6 @@ func (s *OrderService) save(ctx context.Context, fresh order.Order) (saved order
 	return saved, true, nil
 }
 
-// dropRelease forgets the scheduled release of a reservation that the catalog
-// refused to make. The request context may already be cancelled, so the call
-// gets its own short deadline.
 func (s *OrderService) dropRelease(ctx context.Context, reservationID string) {
 	dropCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()

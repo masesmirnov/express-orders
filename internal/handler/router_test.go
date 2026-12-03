@@ -99,6 +99,20 @@ func decode[T any](t *testing.T, response *httptest.ResponseRecorder) T {
 	return value
 }
 
+func TestUnknownRouteAnswersInTheCommonFormat(t *testing.T) {
+	t.Parallel()
+
+	router := newRouter()
+
+	missing := do(t, router, http.MethodGet, "/no/such/page", "")
+	require.Equal(t, http.StatusNotFound, missing.Code)
+	assert.Equal(t, "ROUTE_NOT_FOUND", decode[handler.ErrorResponse](t, missing).Code)
+
+	wrongMethod := do(t, router, http.MethodDelete, "/api/v1/orders/1", "")
+	require.Equal(t, http.StatusMethodNotAllowed, wrongMethod.Code)
+	assert.Equal(t, "METHOD_NOT_ALLOWED", decode[handler.ErrorResponse](t, wrongMethod).Code)
+}
+
 func TestHealth(t *testing.T) {
 	t.Parallel()
 
@@ -232,7 +246,7 @@ func TestReady(t *testing.T) {
 	down := routerWith(svc, storage{err: errors.New("connection refused")}, logger, time.Second)
 	notReady := do(t, down, http.MethodGet, "/ready", "")
 	require.Equal(t, http.StatusServiceUnavailable, notReady.Code)
-	assert.JSONEq(t, `{"error":"storage is unavailable","code":"NOT_READY"}`, notReady.Body.String())
+	assert.JSONEq(t, `{"error":"service is not ready","code":"NOT_READY"}`, notReady.Body.String())
 }
 
 func TestRequestTimeout(t *testing.T) {

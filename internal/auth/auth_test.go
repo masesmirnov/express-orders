@@ -35,6 +35,7 @@ func TestService_Register(t *testing.T) {
 		{name: "valid user", credentials: auth.Credentials{Login: "anna", Password: "correct-horse"}},
 		{name: "login is trimmed", credentials: auth.Credentials{Login: "  anna  ", Password: "correct-horse"}},
 		{name: "short login", credentials: auth.Credentials{Login: "an", Password: "correct-horse"}, wantErr: auth.ErrInvalidUser},
+		{name: "two cyrillic letters are still two characters", credentials: auth.Credentials{Login: "Ян", Password: "correct-horse"}, wantErr: auth.ErrInvalidUser},
 		{name: "blank login", credentials: auth.Credentials{Login: "     ", Password: "correct-horse"}, wantErr: auth.ErrInvalidUser},
 		{name: "long login", credentials: auth.Credentials{Login: strings.Repeat("a", 65), Password: "correct-horse"}, wantErr: auth.ErrInvalidUser},
 		{name: "short password", credentials: auth.Credentials{Login: "anna", Password: "short"}, wantErr: auth.ErrInvalidUser},

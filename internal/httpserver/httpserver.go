@@ -14,10 +14,13 @@ type Config struct {
 	Address         string
 	RequestTimeout  time.Duration
 	ShutdownTimeout time.Duration
+	OnShutdown      func()
 }
 
 // Run serves handler until ctx is cancelled, then stops accepting connections
-// and waits for active requests within the shutdown timeout.
+// and waits for active requests within the shutdown timeout. OnShutdown, when
+// set, is called as the shutdown starts: it must end the requests that would
+// otherwise stay open for as long as the client listens.
 func Run(ctx context.Context, handler http.Handler, cfg Config, logger *slog.Logger) error {
 	server := &http.Server{
 		Addr:              cfg.Address,
@@ -26,6 +29,10 @@ func Run(ctx context.Context, handler http.Handler, cfg Config, logger *slog.Log
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      cfg.RequestTimeout + 5*time.Second,
 		IdleTimeout:       60 * time.Second,
+	}
+
+	if cfg.OnShutdown != nil {
+		server.RegisterOnShutdown(cfg.OnShutdown)
 	}
 
 	serverErr := make(chan error, 1)

@@ -16,11 +16,6 @@ const (
 
 var errEventsUnavailable = errors.New("event feed is not configured")
 
-// EventStream gives the events that are happening now.
-type EventStream interface {
-	Subscribe() (<-chan []byte, func())
-}
-
 // streamEvents godoc
 //
 //	@Summary		Живая лента событий о заказах
@@ -63,7 +58,10 @@ func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case payload := <-events:
+		case payload, open := <-events:
+			if !open {
+				return
+			}
 			if _, err := fmt.Fprintf(w, "data: %s\n\n", payload); err != nil {
 				return
 			}

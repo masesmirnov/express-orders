@@ -122,7 +122,7 @@ func newGateway(t *testing.T) http.Handler {
 		Catalog: catalogClient,
 		Cart:    cartClient,
 		Tokens:  tokens,
-		Orders:  handler.NewOrdersProxy(ordersURL),
+		Orders:  handler.NewOrdersProxy(ordersURL, logger),
 		Pages:   web.Handler(),
 		Events:  feed,
 		Backends: handler.Pingers{
@@ -165,6 +165,7 @@ func TestGateway_Catalog(t *testing.T) {
 		{name: "one product per page", query: "?limit=1&offset=1", wantStatus: http.StatusOK, wantCount: 1},
 		{name: "bad limit", query: "?limit=0", wantStatus: http.StatusBadRequest},
 		{name: "limit above maximum", query: "?limit=500", wantStatus: http.StatusBadRequest},
+		{name: "sorting belongs to orders and is ignored here", query: "?sort=anything", wantStatus: http.StatusOK, wantCount: 2},
 	}
 
 	for _, tt := range tests {

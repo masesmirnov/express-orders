@@ -35,10 +35,6 @@ func newHTTPMetrics(registry prometheus.Registerer) *httpMetrics {
 	return metrics
 }
 
-// middleware counts a request under the route pattern, not under the path:
-// /api/v1/orders/{id} stays one series however many orders there are. The
-// span of the request gets the same name, and the duration keeps the trace id
-// as an exemplar: a slow point on a chart leads to the trace of that request.
 func (m *httpMetrics) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -65,9 +61,6 @@ func (m *httpMetrics) middleware(next http.Handler) http.Handler {
 	})
 }
 
-// tracingMiddleware starts a span for every API request. Probes arrive every
-// few seconds and say nothing about customers, pages are static files, and
-// the event feed stays open for as long as the operator watches it.
 func tracingMiddleware() func(http.Handler) http.Handler {
 	return otelhttp.NewMiddleware("http",
 		otelhttp.WithFilter(func(r *http.Request) bool {

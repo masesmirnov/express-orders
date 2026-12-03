@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/masesmirnov/express-orders/internal/auth"
 	"github.com/masesmirnov/express-orders/internal/catalog"
+	"github.com/masesmirnov/express-orders/internal/events"
 	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/order"
 	"github.com/masesmirnov/express-orders/internal/requestid"
@@ -29,7 +31,7 @@ type GatewayDependencies struct {
 	Tokens         *auth.TokenManager
 	Orders         http.Handler
 	Pages          http.Handler
-	Events         EventStream
+	Events         *events.Hub
 	Backends       Pinger
 	Logger         *slog.Logger
 	Metrics        prometheus.Registerer
@@ -92,7 +94,7 @@ func NewGatewayRouter(deps GatewayDependencies) http.Handler {
 
 // NewOrdersProxy forwards requests to the order service and keeps the request
 // id and the trace.
-func NewOrdersProxy(target *url.URL) http.Handler {
+func NewOrdersProxy(target *url.URL, logger *slog.Logger) http.Handler {
 	return &httputil.ReverseProxy{
 		Transport: otelhttp.NewTransport(http.DefaultTransport),
 		Rewrite: func(request *httputil.ProxyRequest) {
@@ -104,8 +106,22 @@ func NewOrdersProxy(target *url.URL) http.Handler {
 			response.Header.Del(requestid.Header)
 			return nil
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
-			writeJSON(w, http.StatusBadGateway, ErrorResponse{Error: "order service is unavailable", Code: codeServiceUnavailable})
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			attrs := []any{
+				slog.String("error", err.Error()),
+				slog.String("request_id", requestid.FromContext(r.Context())),
+			}
+			switch {
+			case errors.Is(err, context.Canceled):
+				logger.InfoContext(r.Context(), "request cancelled by client", attrs...)
+				writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: "request was cancelled", Code: codeRequestCancelled})
+			case errors.Is(err, context.DeadlineExceeded):
+				logger.WarnContext(r.Context(), "order service did not answer in time", attrs...)
+				writeJSON(w, http.StatusGatewayTimeout, ErrorResponse{Error: "request took too long", Code: codeTimeout})
+			default:
+				logger.WarnContext(r.Context(), "order service is unavailable", attrs...)
+				writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: "order service is unavailable", Code: codeServiceUnavailable})
+			}
 		},
 	}
 }
@@ -148,13 +164,19 @@ type cartQuantityRequest struct {
 //	@Failure		503		{object}	ErrorResponse	"Каталог недоступен"
 //	@Router			/api/v1/catalog/products [get]
 func (h *Handler) listProducts(w http.ResponseWriter, r *http.Request) {
-	filter, err := listFilter(r)
+	query := r.URL.Query()
+	limit, err := positiveInt(query.Get("limit"), 1)
+	if err != nil || limit > catalog.MaxListLimit {
+		h.writeError(w, r, fmt.Errorf("%w: limit must be between 1 and %d", order.ErrInvalidFilter, catalog.MaxListLimit))
+		return
+	}
+	offset, err := positiveInt(query.Get("offset"), 0)
 	if err != nil {
-		h.writeError(w, r, err)
+		h.writeError(w, r, fmt.Errorf("%w: offset must not be negative", order.ErrInvalidFilter))
 		return
 	}
 
-	products, err := h.catalog.List(r.Context(), filter.Limit, filter.Offset)
+	products, err := h.catalog.List(r.Context(), limit, offset)
 	if err != nil {
 		h.writeError(w, r, err)
 		return

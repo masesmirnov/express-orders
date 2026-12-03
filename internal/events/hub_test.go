@@ -70,6 +70,24 @@ func TestHub_SlowWatcherDoesNotBlockTheOthers(t *testing.T) {
 	assert.Less(t, len(slow), sent)
 }
 
+func TestHub_CloseEndsEveryStream(t *testing.T) {
+	t.Parallel()
+
+	hub := events.NewHub()
+	stream, cancel := hub.Subscribe()
+
+	hub.Close()
+	cancel()
+
+	_, open := <-stream
+	assert.False(t, open)
+	late, cancelLate := hub.Subscribe()
+	defer cancelLate()
+	_, open = <-late
+	assert.False(t, open)
+	assert.True(t, hub.Publish(event(1, 1)))
+}
+
 func TestHub_CancelledWatcherGetsNothing(t *testing.T) {
 	t.Parallel()
 

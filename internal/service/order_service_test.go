@@ -154,6 +154,19 @@ func newOrderIn(t *testing.T, svc *service.OrderService, path ...order.Status) o
 	return created
 }
 
+func TestOrderService_Create_IgnoresProductIDFromTheClient(t *testing.T) {
+	t.Parallel()
+
+	svc := service.NewOrderService(&fakeRepository{}, nil)
+	input := order.CreateOrderInput{Items: []order.Item{{ProductID: 7, Name: "Keyboard", Quantity: 1, Price: 500000}}}
+
+	created, err := svc.Create(context.Background(), customer, input)
+
+	require.NoError(t, err)
+	assert.Zero(t, created.Items[0].ProductID, "only checkout links an order to catalog products")
+	assert.Equal(t, int64(7), input.Items[0].ProductID, "the caller's slice is not changed")
+}
+
 func TestOrderService_Create(t *testing.T) {
 	t.Parallel()
 

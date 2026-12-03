@@ -14,6 +14,8 @@ import (
 
 const (
 	codeInvalidJSON             = "INVALID_JSON"
+	codeRouteNotFound           = "ROUTE_NOT_FOUND"
+	codeMethodNotAllowed        = "METHOD_NOT_ALLOWED"
 	codeInvalidID               = "INVALID_ID"
 	codeInvalidQuery            = "INVALID_QUERY"
 	codeValidation              = "VALIDATION_ERROR"

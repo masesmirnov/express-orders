@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -89,7 +90,7 @@ func (s *Service) EnsureOperator(ctx context.Context, credentials Credentials) e
 
 func (s *Service) create(ctx context.Context, credentials Credentials, role Role) (User, error) {
 	login := strings.TrimSpace(credentials.Login)
-	if len(login) < minLoginLength || len(login) > maxLoginLength {
+	if length := utf8.RuneCountInString(login); length < minLoginLength || length > maxLoginLength {
 		return User{}, fmt.Errorf("%w: login must be %d to %d characters long", ErrInvalidUser, minLoginLength, maxLoginLength)
 	}
 	if len(credentials.Password) < minPasswordLength || len(credentials.Password) > maxPasswordLength {

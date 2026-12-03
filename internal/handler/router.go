@@ -11,6 +11,7 @@ import (
 	httpSwagger "github.com/swaggo/http-swagger/v2"
 
 	"github.com/masesmirnov/express-orders/internal/auth"
+	"github.com/masesmirnov/express-orders/internal/events"
 	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/order"
 )
@@ -46,7 +47,7 @@ type Handler struct {
 	tokens  *auth.TokenManager
 	catalog *grpcclient.Catalog
 	cart    *grpcclient.Cart
-	events  EventStream
+	events  *events.Hub
 	storage Pinger
 	logger  *slog.Logger
 }
@@ -66,6 +67,8 @@ func NewRouter(deps Dependencies) http.Handler {
 	router.Use(requestLoggingMiddleware(deps.Logger))
 	router.Use(recoveryMiddleware(deps.Logger))
 
+	router.NotFound(h.notFound)
+	router.MethodNotAllowed(h.methodNotAllowed)
 	router.Get("/health", h.health)
 	router.Get("/ready", h.ready)
 	router.Get("/swagger/*", httpSwagger.WrapHandler)
@@ -117,9 +120,17 @@ func (h *Handler) ready(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	if err := h.storage.Ping(ctx); err != nil {
-		h.logger.WarnContext(r.Context(), "storage is not ready", slog.String("error", err.Error()))
-		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: "storage is unavailable", Code: codeNotReady})
+		h.logger.WarnContext(r.Context(), "service is not ready", slog.String("error", err.Error()))
+		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: "service is not ready", Code: codeNotReady})
 		return
 	}
 	writeJSON(w, http.StatusOK, statusResponse{Status: "ready"})
+}
+
+func (h *Handler) notFound(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusNotFound, ErrorResponse{Error: "route not found", Code: codeRouteNotFound})
+}
+
+func (h *Handler) methodNotAllowed(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusMethodNotAllowed, ErrorResponse{Error: "method is not allowed for this route", Code: codeMethodNotAllowed})
 }

@@ -22,6 +22,7 @@ type Hub struct {
 	mu          sync.Mutex
 	subscribers map[chan []byte]struct{}
 	versions    map[int64]int
+	closed      bool
 }
 
 func NewHub() *Hub {
@@ -58,17 +59,35 @@ func (h *Hub) Publish(payload []byte) bool {
 	return true
 }
 
-// Subscribe returns a stream of new events and a function that ends it.
+// Subscribe returns a stream of new events and a function that ends it. After
+// Close the stream is ended from the start.
 func (h *Hub) Subscribe() (<-chan []byte, func()) {
 	subscriber := make(chan []byte, subscriberBuffer)
 
 	h.mu.Lock()
-	h.subscribers[subscriber] = struct{}{}
+	if h.closed {
+		close(subscriber)
+	} else {
+		h.subscribers[subscriber] = struct{}{}
+	}
 	h.mu.Unlock()
 
 	return subscriber, func() {
 		h.mu.Lock()
 		delete(h.subscribers, subscriber)
 		h.mu.Unlock()
+	}
+}
+
+// Close ends every stream, so the watchers disconnect and the server that
+// serves them can stop.
+func (h *Hub) Close() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.closed = true
+	for subscriber := range h.subscribers {
+		close(subscriber)
+		delete(h.subscribers, subscriber)
 	}
 }
