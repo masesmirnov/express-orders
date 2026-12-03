@@ -52,7 +52,7 @@ type ErrorResponse struct {
 	Code  string `json:"code" example:"INVALID_STATUS_TRANSITION"`
 }
 
-func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) {
+func (h *common) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, errInvalidJSON):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeInvalidJSON})
@@ -118,7 +118,7 @@ func (h *Handler) writeError(w http.ResponseWriter, r *http.Request, err error) 
 	}
 }
 
-func (h *Handler) errorAttrs(r *http.Request, err error) []any {
+func (h *common) errorAttrs(r *http.Request, err error) []any {
 	return []any{
 		slog.String("error", err.Error()),
 		slog.String("request_id", requestid.FromContext(r.Context())),

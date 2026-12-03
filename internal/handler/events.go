@@ -28,7 +28,7 @@ var errEventsUnavailable = errors.New("event feed is not configured")
 //	@Failure		403	{object}	ErrorResponse	"Лента доступна только оператору"
 //	@Failure		503	{object}	ErrorResponse	"Шлюз запущен без Kafka"
 //	@Router			/api/v1/events/stream [get]
-func (h *Handler) streamEvents(w http.ResponseWriter, r *http.Request) {
+func (h *gatewayHandler) streamEvents(w http.ResponseWriter, r *http.Request) {
 	if !actorFrom(r.Context()).Operator {
 		h.writeError(w, r, fmt.Errorf("%w: only an operator can watch the event feed", order.ErrForbidden))
 		return

@@ -31,7 +31,7 @@ const (
 //	@Security		BearerAuth
 //	@Failure		401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Router			/api/v1/orders [post]
-func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
+func (h *ordersHandler) createOrder(w http.ResponseWriter, r *http.Request) {
 	var input order.CreateOrderInput
 	if err := decodeJSON(w, r, &input); err != nil {
 		h.writeError(w, r, err)
@@ -61,7 +61,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 //	@Failure		409	{object}	ErrorResponse	"Товара не хватает, он снят с продажи или оформление шло дольше срока резерва"
 //	@Failure		503	{object}	ErrorResponse	"Каталог или корзина недоступны"
 //	@Router			/api/v1/orders/checkout [post]
-func (h *Handler) checkoutOrder(w http.ResponseWriter, r *http.Request) {
+func (h *ordersHandler) checkoutOrder(w http.ResponseWriter, r *http.Request) {
 	created, err := h.orders.Checkout(r.Context(), actorFrom(r.Context()), r.Header.Get(idempotencyKeyHeader))
 	if err != nil {
 		h.writeError(w, r, err)
@@ -86,7 +86,7 @@ func (h *Handler) checkoutOrder(w http.ResponseWriter, r *http.Request) {
 //	@Security		BearerAuth
 //	@Failure		401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Router			/api/v1/orders [get]
-func (h *Handler) listOrders(w http.ResponseWriter, r *http.Request) {
+func (h *ordersHandler) listOrders(w http.ResponseWriter, r *http.Request) {
 	filter, err := listFilter(r)
 	if err != nil {
 		h.writeError(w, r, err)
@@ -114,7 +114,7 @@ func (h *Handler) listOrders(w http.ResponseWriter, r *http.Request) {
 //	@Security	BearerAuth
 //	@Failure	401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Router		/api/v1/orders/{id} [get]
-func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request) {
+func (h *ordersHandler) getOrder(w http.ResponseWriter, r *http.Request) {
 	id, err := orderID(r)
 	if err != nil {
 		h.writeError(w, r, err)
@@ -147,7 +147,7 @@ func (h *Handler) getOrder(w http.ResponseWriter, r *http.Request) {
 //	@Failure		401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Failure		403	{object}	ErrorResponse	"Статус меняет только оператор"
 //	@Router			/api/v1/orders/{id}/status [patch]
-func (h *Handler) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
+func (h *ordersHandler) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 	id, err := orderID(r)
 	if err != nil {
 		h.writeError(w, r, err)
@@ -181,7 +181,7 @@ func (h *Handler) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 //	@Security	BearerAuth
 //	@Failure	401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Router		/api/v1/orders/{id}/history [get]
-func (h *Handler) orderHistory(w http.ResponseWriter, r *http.Request) {
+func (h *ordersHandler) orderHistory(w http.ResponseWriter, r *http.Request) {
 	id, err := orderID(r)
 	if err != nil {
 		h.writeError(w, r, err)

@@ -11,8 +11,6 @@ import (
 	httpSwagger "github.com/swaggo/http-swagger/v2"
 
 	"github.com/masesmirnov/express-orders/internal/auth"
-	"github.com/masesmirnov/express-orders/internal/events"
-	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/order"
 )
 
@@ -41,24 +39,23 @@ type Dependencies struct {
 	RequestTimeout time.Duration
 }
 
-type Handler struct {
-	orders  OrderService
-	auth    *auth.Service
+type common struct {
 	tokens  *auth.TokenManager
-	catalog *grpcclient.Catalog
-	cart    *grpcclient.Cart
-	events  *events.Hub
 	storage Pinger
 	logger  *slog.Logger
 }
 
+type ordersHandler struct {
+	common
+	orders OrderService
+	auth   *auth.Service
+}
+
 func NewRouter(deps Dependencies) http.Handler {
-	h := &Handler{
-		orders:  deps.Orders,
-		auth:    deps.Auth,
-		tokens:  deps.Tokens,
-		storage: deps.Storage,
-		logger:  deps.Logger,
+	h := &ordersHandler{
+		common: common{tokens: deps.Tokens, storage: deps.Storage, logger: deps.Logger},
+		orders: deps.Orders,
+		auth:   deps.Auth,
 	}
 	router := chi.NewRouter()
 	router.Use(tracingMiddleware())
@@ -102,7 +99,7 @@ type statusResponse struct {
 //	@Produce		json
 //	@Success		200	{object}	statusResponse
 //	@Router			/health [get]
-func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
+func (h *common) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, statusResponse{Status: "ok"})
 }
 
@@ -115,7 +112,7 @@ func (h *Handler) health(w http.ResponseWriter, _ *http.Request) {
 //	@Success		200	{object}	statusResponse
 //	@Failure		503	{object}	ErrorResponse	"База данных или сервис за шлюзом недоступны"
 //	@Router			/ready [get]
-func (h *Handler) ready(w http.ResponseWriter, r *http.Request) {
+func (h *common) ready(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), readinessTimeout)
 	defer cancel()
 
@@ -127,10 +124,10 @@ func (h *Handler) ready(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, statusResponse{Status: "ready"})
 }
 
-func (h *Handler) notFound(w http.ResponseWriter, _ *http.Request) {
+func (h *ordersHandler) notFound(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusNotFound, ErrorResponse{Error: "route not found", Code: codeRouteNotFound})
 }
 
-func (h *Handler) methodNotAllowed(w http.ResponseWriter, _ *http.Request) {
+func (h *ordersHandler) methodNotAllowed(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusMethodNotAllowed, ErrorResponse{Error: "method is not allowed for this route", Code: codeMethodNotAllowed})
 }

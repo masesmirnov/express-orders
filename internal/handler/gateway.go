@@ -38,6 +38,13 @@ type GatewayDependencies struct {
 	RequestTimeout time.Duration
 }
 
+type gatewayHandler struct {
+	common
+	catalog *grpcclient.Catalog
+	cart    *grpcclient.Cart
+	events  *events.Hub
+}
+
 // Pingers checks several backends in order and stops at the first failure.
 type Pingers []Pinger
 
@@ -55,13 +62,11 @@ func (p Pingers) Ping(ctx context.Context) error {
 // are served by the gateway itself, everything else goes to the order
 // service. Events may be nil: then the feed answers that it is not configured.
 func NewGatewayRouter(deps GatewayDependencies) http.Handler {
-	h := &Handler{
+	h := &gatewayHandler{
+		common:  common{tokens: deps.Tokens, storage: deps.Backends, logger: deps.Logger},
 		catalog: deps.Catalog,
 		cart:    deps.Cart,
-		tokens:  deps.Tokens,
 		events:  deps.Events,
-		storage: deps.Backends,
-		logger:  deps.Logger,
 	}
 	router := chi.NewRouter()
 	router.Use(tracingMiddleware())
@@ -163,7 +168,7 @@ type cartQuantityRequest struct {
 //	@Failure		400		{object}	ErrorResponse	"Некорректные параметры списка"
 //	@Failure		503		{object}	ErrorResponse	"Каталог недоступен"
 //	@Router			/api/v1/catalog/products [get]
-func (h *Handler) listProducts(w http.ResponseWriter, r *http.Request) {
+func (h *gatewayHandler) listProducts(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	limit, err := positiveInt(query.Get("limit"), 1)
 	if err != nil || limit > catalog.MaxListLimit {
@@ -199,7 +204,7 @@ func (h *Handler) listProducts(w http.ResponseWriter, r *http.Request) {
 //	@Failure	401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Failure	503	{object}	ErrorResponse	"Корзина или каталог недоступны"
 //	@Router		/api/v1/cart [get]
-func (h *Handler) getCart(w http.ResponseWriter, r *http.Request) {
+func (h *gatewayHandler) getCart(w http.ResponseWriter, r *http.Request) {
 	items, err := h.cart.Items(r.Context(), actorFrom(r.Context()).UserID)
 	if err != nil {
 		h.writeError(w, r, err)
@@ -224,7 +229,7 @@ func (h *Handler) getCart(w http.ResponseWriter, r *http.Request) {
 //	@Failure		404			{object}	ErrorResponse	"Такого товара нет"
 //	@Failure		503			{object}	ErrorResponse	"Корзина или каталог недоступны"
 //	@Router			/api/v1/cart/items/{product_id} [put]
-func (h *Handler) setCartItem(w http.ResponseWriter, r *http.Request) {
+func (h *gatewayHandler) setCartItem(w http.ResponseWriter, r *http.Request) {
 	productID, err := productID(r)
 	if err != nil {
 		h.writeError(w, r, err)
@@ -269,7 +274,7 @@ func (h *Handler) setCartItem(w http.ResponseWriter, r *http.Request) {
 //	@Failure	401			{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Failure	503			{object}	ErrorResponse	"Корзина или каталог недоступны"
 //	@Router		/api/v1/cart/items/{product_id} [delete]
-func (h *Handler) removeCartItem(w http.ResponseWriter, r *http.Request) {
+func (h *gatewayHandler) removeCartItem(w http.ResponseWriter, r *http.Request) {
 	productID, err := productID(r)
 	if err != nil {
 		h.writeError(w, r, err)
@@ -293,7 +298,7 @@ func (h *Handler) removeCartItem(w http.ResponseWriter, r *http.Request) {
 //	@Failure	401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
 //	@Failure	503	{object}	ErrorResponse	"Корзина недоступна"
 //	@Router		/api/v1/cart [delete]
-func (h *Handler) clearCart(w http.ResponseWriter, r *http.Request) {
+func (h *gatewayHandler) clearCart(w http.ResponseWriter, r *http.Request) {
 	if err := h.cart.Clear(r.Context(), actorFrom(r.Context()).UserID); err != nil {
 		h.writeError(w, r, err)
 		return
@@ -301,7 +306,7 @@ func (h *Handler) clearCart(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) writeCart(w http.ResponseWriter, r *http.Request, items []order.StockItem) {
+func (h *gatewayHandler) writeCart(w http.ResponseWriter, r *http.Request, items []order.StockItem) {
 	ids := make([]int64, 0, len(items))
 	for _, item := range items {
 		ids = append(ids, item.ProductID)

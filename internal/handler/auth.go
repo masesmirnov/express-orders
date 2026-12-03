@@ -18,7 +18,7 @@ func actorFrom(ctx context.Context) order.Actor {
 	return actor
 }
 
-func (h *Handler) authenticate(next http.Handler) http.Handler {
+func (h *common) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, found := strings.CutPrefix(r.Header.Get("Authorization"), bearerPrefix)
 		if !found {
@@ -49,7 +49,7 @@ func (h *Handler) authenticate(next http.Handler) http.Handler {
 //	@Failure		409		{object}	ErrorResponse	"Логин уже занят"
 //	@Failure		500		{object}	ErrorResponse
 //	@Router			/api/v1/auth/register [post]
-func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
+func (h *ordersHandler) register(w http.ResponseWriter, r *http.Request) {
 	var credentials auth.Credentials
 	if err := decodeJSON(w, r, &credentials); err != nil {
 		h.writeError(w, r, err)
@@ -77,7 +77,7 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 //	@Failure		401		{object}	ErrorResponse	"Неверный логин или пароль"
 //	@Failure		500		{object}	ErrorResponse
 //	@Router			/api/v1/auth/login [post]
-func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
+func (h *ordersHandler) login(w http.ResponseWriter, r *http.Request) {
 	var credentials auth.Credentials
 	if err := decodeJSON(w, r, &credentials); err != nil {
 		h.writeError(w, r, err)
