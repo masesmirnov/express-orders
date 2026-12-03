@@ -5,16 +5,25 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 
 	"github.com/masesmirnov/express-orders/migrations"
 )
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			slog.Error("migrate panicked", slog.Any("panic", recovered), slog.String("stack", string(debug.Stack())))
+			os.Exit(2)
+		}
+	}()
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "migrate:", err)
+		slog.Error("migrate failed", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
 }

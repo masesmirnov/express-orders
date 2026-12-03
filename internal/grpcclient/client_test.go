@@ -32,6 +32,7 @@ func TestTranslate(t *testing.T) {
 		{name: "canceled", err: status.Error(codes.Canceled, "client left"), want: context.Canceled},
 		{name: "deadline exceeded", err: status.Error(codes.DeadlineExceeded, "too slow"), want: context.DeadlineExceeded},
 		{name: "unavailable", err: status.Error(codes.Unavailable, "connection refused"), want: ErrUnavailable, wantMessage: "connection refused"},
+		{name: "unimplemented", err: status.Error(codes.Unimplemented, "unknown method RemoveItems"), want: ErrUnavailable, wantMessage: "unknown method RemoveItems"},
 		{name: "unknown code", err: internal, want: internal},
 		{name: "not a gRPC status", err: plain, want: plain},
 	}

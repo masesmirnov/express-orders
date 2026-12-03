@@ -100,7 +100,7 @@ func translate(err error) error {
 		return context.Canceled
 	case codes.DeadlineExceeded:
 		return context.DeadlineExceeded
-	case codes.Unavailable:
+	case codes.Unavailable, codes.Unimplemented:
 		return fmt.Errorf("%w: %s", ErrUnavailable, status.Convert(err).Message())
 	default:
 		return err

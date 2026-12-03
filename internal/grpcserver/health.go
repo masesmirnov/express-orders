@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -13,10 +12,7 @@ import (
 
 // CheckHealth asks the gRPC server on the local port of address whether it
 // is serving. It backs the container healthcheck.
-func CheckHealth(address string) error {
-	if address == "" {
-		address = ":9090"
-	}
+func CheckHealth(ctx context.Context, address string) error {
 	_, port, err := net.SplitHostPort(address)
 	if err != nil {
 		return fmt.Errorf("parse address: %w", err)
@@ -27,9 +23,6 @@ func CheckHealth(address string) error {
 		return fmt.Errorf("create client: %w", err)
 	}
 	defer func() { _ = connection.Close() }()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
 
 	response, err := healthv1.NewHealthClient(connection).Check(ctx, &healthv1.HealthCheckRequest{})
 	if err != nil {

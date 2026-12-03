@@ -1,12 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 
 	"github.com/masesmirnov/express-orders/internal/catalog"
@@ -23,12 +25,17 @@ func main() {
 
 	action := run
 	if *healthcheck {
-		action = func() error {
-			return grpcserver.CheckHealth(os.Getenv("GRPC_ADDR"))
-		}
+		action = checkHealth
 	}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			slog.Error("catalog panicked", slog.Any("panic", recovered), slog.String("stack", string(debug.Stack())))
+			os.Exit(2)
+		}
+	}()
 	if err := action(); err != nil {
-		fmt.Fprintln(os.Stderr, "catalog:", err)
+		slog.Error("catalog failed", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
 }
@@ -39,6 +46,7 @@ func run() error {
 		return fmt.Errorf("load config: %w", err)
 	}
 	logger := slog.New(telemetry.TraceLogs(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel})))
+	slog.SetDefault(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -70,11 +78,18 @@ func run() error {
 	server := grpcserver.New(logger, metrics)
 	service := catalog.NewService(postgres.NewProductRepository(pool))
 	catalogv1.RegisterCatalogServiceServer(server, grpcserver.NewCatalogServer(service))
-	grpcserver.EnableHealth(server)
+	checks := grpcserver.EnableHealth(server)
 
-	err = grpcserver.Serve(ctx, server, cfg.GRPCAddr, cfg.ShutdownTimeout, logger)
+	err = grpcserver.Serve(ctx, server, checks, cfg.GRPCAddr, cfg.ShutdownTimeout, logger)
 
 	stop()
 	<-opsStopped
 	return err
+}
+
+func checkHealth() error {
+	ctx, cancel := context.WithTimeout(context.Background(), config.HealthcheckTimeout)
+	defer cancel()
+
+	return grpcserver.CheckHealth(ctx, cmp.Or(os.Getenv("GRPC_ADDR"), config.DefaultGRPCAddr))
 }

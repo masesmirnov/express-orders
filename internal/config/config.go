@@ -10,6 +10,12 @@ import (
 	"time"
 )
 
+const (
+	DefaultHTTPAddr    = ":8080"
+	DefaultGRPCAddr    = ":9090"
+	HealthcheckTimeout = 2 * time.Second
+)
+
 type Database struct {
 	DatabaseURL       string
 	DBMaxConns        int32
@@ -63,7 +69,7 @@ type Gateway struct {
 
 func Load() (Config, error) {
 	cfg := Config{
-		HTTPAddr:         envOrDefault("HTTP_ADDR", ":8080"),
+		HTTPAddr:         envOrDefault("HTTP_ADDR", DefaultHTTPAddr),
 		OpsAddr:          envOrDefault("OPS_ADDR", ":9100"),
 		OTLPEndpoint:     os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
 		JWTSecret:        os.Getenv("JWT_SECRET"),
@@ -71,10 +77,8 @@ func Load() (Config, error) {
 		OperatorPassword: os.Getenv("OPERATOR_PASSWORD"),
 		CatalogAddr:      os.Getenv("CATALOG_GRPC_ADDR"),
 		CartAddr:         os.Getenv("CART_GRPC_ADDR"),
+		KafkaBrokers:     envList("KAFKA_BROKERS"),
 		KafkaTopic:       envOrDefault("KAFKA_TOPIC", "orders.events"),
-	}
-	if brokers := os.Getenv("KAFKA_BROKERS"); brokers != "" {
-		cfg.KafkaBrokers = strings.Split(brokers, ",")
 	}
 	if cfg.JWTSecret == "" {
 		return Config{}, errors.New("JWT_SECRET is required")
@@ -96,6 +100,9 @@ func Load() (Config, error) {
 	if cfg.ShutdownTimeout, err = envDuration("SHUTDOWN_TIMEOUT", 10*time.Second); err != nil {
 		return Config{}, err
 	}
+	if cfg.ShutdownTimeout <= cfg.RequestTimeout {
+		return Config{}, errors.New("SHUTDOWN_TIMEOUT must be longer than REQUEST_TIMEOUT")
+	}
 	if cfg.JWTTTL, err = envDuration("JWT_TTL", time.Hour); err != nil {
 		return Config{}, err
 	}
@@ -116,7 +123,7 @@ func Load() (Config, error) {
 
 func LoadGRPC() (GRPC, error) {
 	cfg := GRPC{
-		GRPCAddr:     envOrDefault("GRPC_ADDR", ":9090"),
+		GRPCAddr:     envOrDefault("GRPC_ADDR", DefaultGRPCAddr),
 		OpsAddr:      envOrDefault("OPS_ADDR", ":9100"),
 		OTLPEndpoint: os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
 	}
@@ -136,17 +143,15 @@ func LoadGRPC() (GRPC, error) {
 
 func LoadGateway() (Gateway, error) {
 	cfg := Gateway{
-		HTTPAddr:     envOrDefault("HTTP_ADDR", ":8080"),
+		HTTPAddr:     envOrDefault("HTTP_ADDR", DefaultHTTPAddr),
 		OpsAddr:      envOrDefault("OPS_ADDR", ":9100"),
 		OTLPEndpoint: os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
 		OrdersURL:    os.Getenv("ORDERS_URL"),
 		CatalogAddr:  os.Getenv("CATALOG_GRPC_ADDR"),
 		CartAddr:     os.Getenv("CART_GRPC_ADDR"),
 		JWTSecret:    os.Getenv("JWT_SECRET"),
+		KafkaBrokers: envList("KAFKA_BROKERS"),
 		KafkaTopic:   envOrDefault("KAFKA_TOPIC", "orders.events"),
-	}
-	if brokers := os.Getenv("KAFKA_BROKERS"); brokers != "" {
-		cfg.KafkaBrokers = strings.Split(brokers, ",")
 	}
 	required := []struct{ key, value string }{
 		{"ORDERS_URL", cfg.OrdersURL},
@@ -166,6 +171,9 @@ func LoadGateway() (Gateway, error) {
 	}
 	if cfg.ShutdownTimeout, err = envDuration("SHUTDOWN_TIMEOUT", 10*time.Second); err != nil {
 		return Gateway{}, err
+	}
+	if cfg.ShutdownTimeout <= cfg.RequestTimeout {
+		return Gateway{}, errors.New("SHUTDOWN_TIMEOUT must be longer than REQUEST_TIMEOUT")
 	}
 	if cfg.LogLevel, err = logLevel(); err != nil {
 		return Gateway{}, err
@@ -211,6 +219,16 @@ func envOrDefault(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func envList(key string) []string {
+	var values []string
+	for value := range strings.SplitSeq(os.Getenv(key), ",") {
+		if value = strings.TrimSpace(value); value != "" {
+			values = append(values, value)
+		}
+	}
+	return values
 }
 
 func envInt(key string, fallback int) (int, error) {

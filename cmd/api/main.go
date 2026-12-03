@@ -1,14 +1,15 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
-	"time"
 
 	_ "github.com/masesmirnov/express-orders/docs"
 	"github.com/masesmirnov/express-orders/internal/auth"
@@ -42,8 +43,15 @@ func main() {
 	if *healthcheck {
 		action = checkReady
 	}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			slog.Error("orders panicked", slog.Any("panic", recovered), slog.String("stack", string(debug.Stack())))
+			os.Exit(2)
+		}
+	}()
 	if err := action(); err != nil {
-		fmt.Fprintln(os.Stderr, "orders:", err)
+		slog.Error("orders failed", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
 }
@@ -54,6 +62,7 @@ func run() error {
 		return fmt.Errorf("load config: %w", err)
 	}
 	logger := slog.New(telemetry.TraceLogs(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel})))
+	slog.SetDefault(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -139,10 +148,12 @@ func run() error {
 	}
 
 	worker := outbox.NewWorker(postgres.NewOutboxRepository(pool), deliveries, cfg.OutboxInterval, logger, metrics)
+	workerCtx, stopWorker := context.WithCancel(context.Background())
+	defer stopWorker()
 	workerStopped := make(chan struct{})
 	go func() {
 		defer close(workerStopped)
-		worker.Run(ctx)
+		worker.Run(workerCtx)
 	}()
 
 	router := handler.NewRouter(handler.Dependencies{
@@ -161,14 +172,19 @@ func run() error {
 	}, logger)
 
 	stop()
+	stopWorker()
 	<-workerStopped
 	<-opsStopped
 	return err
 }
 
 func checkReady() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ready, err := httpserver.LocalReady(cmp.Or(os.Getenv("HTTP_ADDR"), config.DefaultHTTPAddr))
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), config.HealthcheckTimeout)
 	defer cancel()
 
-	return httpserver.LocalReady(os.Getenv("HTTP_ADDR")).Ping(ctx)
+	return ready.Ping(ctx)
 }

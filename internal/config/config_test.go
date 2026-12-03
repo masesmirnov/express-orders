@@ -87,7 +87,7 @@ func TestLoad_FromEnvironment(t *testing.T) {
 	t.Setenv("CART_GRPC_ADDR", "cart:9090")
 	t.Setenv("RESERVATION_TTL", "2m")
 	t.Setenv("OUTBOX_INTERVAL", "250ms")
-	t.Setenv("KAFKA_BROKERS", "kafka-1:9092,kafka-2:9092")
+	t.Setenv("KAFKA_BROKERS", " kafka-1:9092, kafka-2:9092,,")
 	t.Setenv("KAFKA_TOPIC", "orders.events.v2")
 
 	cfg, err := config.Load()
@@ -129,7 +129,8 @@ func TestLoad_Invalid(t *testing.T) {
 		{name: "timeout without unit", env: map[string]string{"DATABASE_URL": databaseURL, "REQUEST_TIMEOUT": "5"}, wantErr: "REQUEST_TIMEOUT"},
 		{name: "negative timeout", env: map[string]string{"DATABASE_URL": databaseURL, "SHUTDOWN_TIMEOUT": "-1s"}, wantErr: "SHUTDOWN_TIMEOUT"},
 		{name: "reservation as long as the request", env: map[string]string{"REQUEST_TIMEOUT": "5s", "RESERVATION_TTL": "5s"}, wantErr: "RESERVATION_TTL"},
-		{name: "reservation shorter than the request", env: map[string]string{"REQUEST_TIMEOUT": "10s", "RESERVATION_TTL": "5s"}, wantErr: "RESERVATION_TTL"},
+		{name: "reservation shorter than the request", env: map[string]string{"REQUEST_TIMEOUT": "10s", "SHUTDOWN_TIMEOUT": "20s", "RESERVATION_TTL": "5s"}, wantErr: "RESERVATION_TTL"},
+		{name: "shutdown as long as the request", env: map[string]string{"REQUEST_TIMEOUT": "5s", "SHUTDOWN_TIMEOUT": "5s"}, wantErr: "SHUTDOWN_TIMEOUT"},
 		{name: "unknown log level", env: map[string]string{"DATABASE_URL": databaseURL, "LOG_LEVEL": "loud"}, wantErr: "LOG_LEVEL"},
 	}
 
@@ -243,7 +244,7 @@ func TestLoadGateway(t *testing.T) {
 				"HTTP_ADDR":                   ":8081",
 				"OPS_ADDR":                    ":9101",
 				"OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel:4317",
-				"KAFKA_BROKERS":               "kafka-1:9092,kafka-2:9092",
+				"KAFKA_BROKERS":               "kafka-1:9092, kafka-2:9092",
 				"KAFKA_TOPIC":                 "orders.events.v2",
 				"REQUEST_TIMEOUT":             "2s",
 				"SHUTDOWN_TIMEOUT":            "15s",
@@ -270,6 +271,7 @@ func TestLoadGateway(t *testing.T) {
 		{name: "token secret is missing", env: map[string]string{"JWT_SECRET": ""}, wantErr: "JWT_SECRET"},
 		{name: "request timeout without unit", env: map[string]string{"REQUEST_TIMEOUT": "5"}, wantErr: "REQUEST_TIMEOUT"},
 		{name: "negative shutdown timeout", env: map[string]string{"SHUTDOWN_TIMEOUT": "-1s"}, wantErr: "SHUTDOWN_TIMEOUT"},
+		{name: "shutdown shorter than the request", env: map[string]string{"REQUEST_TIMEOUT": "15s", "SHUTDOWN_TIMEOUT": "10s"}, wantErr: "SHUTDOWN_TIMEOUT"},
 		{name: "unknown log level", env: map[string]string{"LOG_LEVEL": "loud"}, wantErr: "LOG_LEVEL"},
 	}
 

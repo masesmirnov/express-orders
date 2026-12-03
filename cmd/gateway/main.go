@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"time"
 
@@ -24,6 +26,8 @@ import (
 	"github.com/masesmirnov/express-orders/internal/web"
 )
 
+const unusedTokenTTL = time.Hour
+
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "check that the running gateway is ready and exit")
 	flag.Parse()
@@ -32,8 +36,15 @@ func main() {
 	if *healthcheck {
 		action = checkReady
 	}
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			slog.Error("gateway panicked", slog.Any("panic", recovered), slog.String("stack", string(debug.Stack())))
+			os.Exit(2)
+		}
+	}()
 	if err := action(); err != nil {
-		fmt.Fprintln(os.Stderr, "gateway:", err)
+		slog.Error("gateway failed", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
 }
@@ -44,6 +55,7 @@ func run() error {
 		return fmt.Errorf("load config: %w", err)
 	}
 	logger := slog.New(telemetry.TraceLogs(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel})))
+	slog.SetDefault(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -54,7 +66,7 @@ func run() error {
 	}
 	defer stopTracing()
 
-	tokens, err := auth.NewTokenManager(cfg.JWTSecret, time.Hour)
+	tokens, err := auth.NewTokenManager(cfg.JWTSecret, unusedTokenTTL)
 	if err != nil {
 		return fmt.Errorf("configure tokens: %w", err)
 	}
@@ -124,8 +136,12 @@ func run() error {
 }
 
 func checkReady() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ready, err := httpserver.LocalReady(cmp.Or(os.Getenv("HTTP_ADDR"), config.DefaultHTTPAddr))
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), config.HealthcheckTimeout)
 	defer cancel()
 
-	return httpserver.LocalReady(os.Getenv("HTTP_ADDR")).Ping(ctx)
+	return ready.Ping(ctx)
 }
