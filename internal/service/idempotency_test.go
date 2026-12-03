@@ -112,10 +112,9 @@ func TestOrderService_Checkout_IdempotencyKey(t *testing.T) {
 		assert.Equal(t, first.ID, second.ID)
 		assert.Len(t, repository.orders, 1)
 		assert.Len(t, stock.reservations, 1)
-		assert.Nil(t, stock.released)
 	})
 
-	t.Run("loser of a race returns its stock and the winner's order", func(t *testing.T) {
+	t.Run("loser of a race returns the winner's order and leaves its stock to the scheduled release", func(t *testing.T) {
 		t.Parallel()
 
 		repository, stock := &fakeRepository{}, &fakeStock{}
@@ -131,6 +130,7 @@ func TestOrderService_Checkout_IdempotencyKey(t *testing.T) {
 		assert.Len(t, repository.orders, 1)
 		require.Len(t, stock.reservations, 2)
 		assert.Equal(t, winner.ReservationID, stock.reservations[0])
-		assert.Equal(t, []string{stock.reservations[1]}, stock.released)
+		assert.Equal(t, stock.reservations, repository.scheduled)
+		assert.Nil(t, repository.dropped)
 	})
 }

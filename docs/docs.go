@@ -531,7 +531,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "Товара не хватает или он снят с продажи",
+                        "description": "Товара не хватает, он снят с продажи или оформление шло дольше срока резерва",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }

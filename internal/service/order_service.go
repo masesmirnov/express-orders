@@ -21,18 +21,19 @@ type Cart interface {
 }
 
 // Stock reserves products in the catalog service. Reserve returns order items
-// with the names and prices fixed at the moment of reservation. Both calls
-// are safe to repeat with the same reservation id.
+// with the names and prices fixed at the moment of reservation.
 type Stock interface {
 	Reserve(ctx context.Context, reservationID string, items []order.StockItem) ([]order.Item, error)
-	Release(ctx context.Context, reservationID string) error
 }
 
 // Checkout holds what the order service needs to turn a cart into an order.
+// A reservation that no order has taken within ReservationTTL goes back to
+// stock.
 type Checkout struct {
-	Cart   Cart
-	Stock  Stock
-	Logger *slog.Logger
+	Cart           Cart
+	Stock          Stock
+	ReservationTTL time.Duration
+	Logger         *slog.Logger
 }
 
 type OrderService struct {
@@ -77,31 +78,33 @@ func (s *OrderService) Checkout(ctx context.Context, actor order.Actor, idempote
 		return order.Order{}, order.ErrEmptyCart
 	}
 
-	reservationID, err := uuid.NewV7()
+	generated, err := uuid.NewV7()
 	if err != nil {
 		return order.Order{}, fmt.Errorf("generate reservation id: %w", err)
 	}
-	reserved, err := s.checkout.Stock.Reserve(ctx, reservationID.String(), wanted)
+	reservationID := generated.String()
+
+	if err := s.repository.ScheduleRelease(ctx, reservationID, s.checkout.ReservationTTL); err != nil {
+		return order.Order{}, fmt.Errorf("schedule reservation release: %w", err)
+	}
+	reserved, err := s.checkout.Stock.Reserve(ctx, reservationID, wanted)
 	if err != nil {
+		if errors.Is(err, order.ErrOutOfStock) || errors.Is(err, order.ErrProductUnavailable) {
+			s.dropRelease(ctx, reservationID)
+		}
 		return order.Order{}, fmt.Errorf("reserve stock: %w", err)
 	}
 
 	fresh, err := order.New(actor.UserID, reserved, now())
 	if err != nil {
-		s.release(ctx, reservationID.String(), "order is invalid")
 		return order.Order{}, err
 	}
 	fresh.IdempotencyKey = idempotencyKey
-	fresh.ReservationID = reservationID.String()
+	fresh.ReservationID = reservationID
 
 	saved, created, err := s.save(ctx, fresh)
-	if err != nil {
-		s.release(ctx, fresh.ReservationID, "order was not created")
-		return order.Order{}, err
-	}
-	if !created {
-		s.release(ctx, fresh.ReservationID, "the same request was already processed")
-		return saved, nil
+	if err != nil || !created {
+		return saved, err
 	}
 
 	if err := s.checkout.Cart.Clear(ctx, actor.UserID); err != nil {
@@ -170,9 +173,6 @@ func (s *OrderService) UpdateStatus(ctx context.Context, actor order.Actor, id i
 			return order.Order{}, fmt.Errorf("update order %d: %w", id, err)
 		}
 
-		if status == order.StatusCancelled && s.checkout != nil && updated.ReservationID != "" {
-			s.release(ctx, updated.ReservationID, "order was cancelled")
-		}
 		return updated, nil
 	}
 	return order.Order{}, fmt.Errorf("update order %d: %w", id, order.ErrConcurrentUpdate)
@@ -222,15 +222,15 @@ func (s *OrderService) save(ctx context.Context, fresh order.Order) (saved order
 	return saved, true, nil
 }
 
-// release returns a reservation to the catalog. The request context may
-// already be cancelled, so the call gets its own short deadline.
-func (s *OrderService) release(ctx context.Context, reservationID, reason string) {
-	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+// dropRelease forgets the scheduled release of a reservation that the catalog
+// refused to make. The request context may already be cancelled, so the call
+// gets its own short deadline.
+func (s *OrderService) dropRelease(ctx context.Context, reservationID string) {
+	dropCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 
-	if err := s.checkout.Stock.Release(releaseCtx, reservationID); err != nil {
-		s.checkout.Logger.ErrorContext(ctx, "stock was not released",
-			slog.String("reason", reason),
+	if err := s.repository.DropRelease(dropCtx, reservationID); err != nil {
+		s.checkout.Logger.WarnContext(ctx, "scheduled release was not dropped",
 			slog.String("reservation_id", reservationID),
 			slog.String("error", err.Error()),
 		)

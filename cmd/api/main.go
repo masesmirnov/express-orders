@@ -16,6 +16,7 @@ import (
 	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/handler"
 	"github.com/masesmirnov/express-orders/internal/httpserver"
+	"github.com/masesmirnov/express-orders/internal/outbox"
 	"github.com/masesmirnov/express-orders/internal/repository/postgres"
 	"github.com/masesmirnov/express-orders/internal/service"
 )
@@ -80,6 +81,7 @@ func run() error {
 	}
 
 	var checkout *service.Checkout
+	deliveries := map[string]outbox.Handler{}
 	if cfg.CatalogAddr != "" {
 		catalogConn, err := grpcclient.Dial(cfg.CatalogAddr)
 		if err != nil {
@@ -93,12 +95,24 @@ func run() error {
 		}
 		defer func() { _ = cartConn.Close() }()
 
+		stock := grpcclient.NewCatalog(catalogConn)
 		checkout = &service.Checkout{
-			Cart:   grpcclient.NewCart(cartConn),
-			Stock:  grpcclient.NewCatalog(catalogConn),
-			Logger: logger,
+			Cart:           grpcclient.NewCart(cartConn),
+			Stock:          stock,
+			ReservationTTL: cfg.ReservationTTL,
+			Logger:         logger,
+		}
+		deliveries[outbox.KindReleaseReservation] = func(ctx context.Context, message outbox.Message) error {
+			return stock.Release(ctx, message.Key)
 		}
 	}
+
+	worker := outbox.NewWorker(postgres.NewOutboxRepository(pool), deliveries, cfg.OutboxInterval, logger)
+	workerStopped := make(chan struct{})
+	go func() {
+		defer close(workerStopped)
+		worker.Run(ctx)
+	}()
 
 	router := handler.NewRouter(handler.Dependencies{
 		Orders:         service.NewOrderService(postgres.NewOrderRepository(pool), checkout),
@@ -108,11 +122,15 @@ func run() error {
 		Logger:         logger,
 		RequestTimeout: cfg.RequestTimeout,
 	})
-	return httpserver.Run(ctx, router, httpserver.Config{
+	err = httpserver.Run(ctx, router, httpserver.Config{
 		Address:         cfg.HTTPAddr,
 		RequestTimeout:  cfg.RequestTimeout,
 		ShutdownTimeout: cfg.ShutdownTimeout,
 	}, logger)
+
+	stop()
+	<-workerStopped
+	return err
 }
 
 func checkReady() error {

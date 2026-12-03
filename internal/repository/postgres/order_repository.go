@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/masesmirnov/express-orders/internal/order"
+	"github.com/masesmirnov/express-orders/internal/outbox"
 )
 
 const idempotencyKeyIndex = "orders_customer_id_idempotency_key_idx"
@@ -28,6 +30,20 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 		return order.Order{}, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	if value.ReservationID != "" {
+		tag, err := tx.Exec(ctx,
+			`DELETE FROM outbox
+			 WHERE kind = $1 AND key = $2 AND attempts = 0`,
+			outbox.KindReleaseReservation, value.ReservationID,
+		)
+		if err != nil {
+			return order.Order{}, fmt.Errorf("take over scheduled release: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return order.Order{}, order.ErrReservationExpired
+		}
+	}
 
 	err = tx.QueryRow(ctx,
 		`INSERT INTO orders (customer_id, status, total_price, version, created_at, idempotency_key, reservation_id)
@@ -212,11 +228,46 @@ func (r *OrderRepository) Update(ctx context.Context, value order.Order) (order.
 		return order.Order{}, fmt.Errorf("insert status history: %w", err)
 	}
 
+	if value.Status == order.StatusCancelled && value.ReservationID != "" {
+		_, err = tx.Exec(ctx,
+			`INSERT INTO outbox (kind, key)
+			 VALUES ($1, $2)`,
+			outbox.KindReleaseReservation, value.ReservationID,
+		)
+		if err != nil {
+			return order.Order{}, fmt.Errorf("insert reservation release: %w", err)
+		}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return order.Order{}, fmt.Errorf("commit transaction: %w", err)
 	}
 	value.Version++
 	return value, nil
+}
+
+func (r *OrderRepository) ScheduleRelease(ctx context.Context, reservationID string, after time.Duration) error {
+	_, err := r.pool.Exec(ctx,
+		`INSERT INTO outbox (kind, key, available_at)
+		 VALUES ($1, $2, now() + $3::interval)`,
+		outbox.KindReleaseReservation, reservationID, after,
+	)
+	if err != nil {
+		return fmt.Errorf("insert scheduled release: %w", err)
+	}
+	return nil
+}
+
+func (r *OrderRepository) DropRelease(ctx context.Context, reservationID string) error {
+	_, err := r.pool.Exec(ctx,
+		`DELETE FROM outbox
+		 WHERE kind = $1 AND key = $2 AND attempts = 0`,
+		outbox.KindReleaseReservation, reservationID,
+	)
+	if err != nil {
+		return fmt.Errorf("delete scheduled release: %w", err)
+	}
+	return nil
 }
 
 func (r *OrderRepository) items(ctx context.Context, orderIDs []int64) (map[int64][]order.Item, error) {

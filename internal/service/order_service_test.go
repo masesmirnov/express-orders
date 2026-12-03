@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -30,6 +31,29 @@ type fakeRepository struct {
 
 	hideKeyOnce bool
 	filter      order.ListFilter
+
+	scheduleErr error
+	scheduled   []string
+	dropped     []string
+}
+
+func (r *fakeRepository) ScheduleRelease(_ context.Context, reservationID string, _ time.Duration) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.scheduleErr != nil {
+		return r.scheduleErr
+	}
+	r.scheduled = append(r.scheduled, reservationID)
+	return nil
+}
+
+func (r *fakeRepository) DropRelease(_ context.Context, reservationID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.dropped = append(r.dropped, reservationID)
+	return nil
 }
 
 func (r *fakeRepository) Create(_ context.Context, value order.Order) (order.Order, error) {

@@ -36,6 +36,8 @@ func TestLoad_Defaults(t *testing.T) {
 		LogLevel:        slog.LevelInfo,
 		JWTSecret:       jwtSecret,
 		JWTTTL:          time.Hour,
+		ReservationTTL:  30 * time.Second,
+		OutboxInterval:  time.Second,
 	}, cfg)
 }
 
@@ -52,6 +54,8 @@ func TestLoad_FromEnvironment(t *testing.T) {
 	t.Setenv("JWT_TTL", "15m")
 	t.Setenv("OPERATOR_LOGIN", "operator")
 	t.Setenv("OPERATOR_PASSWORD", "operator-password")
+	t.Setenv("RESERVATION_TTL", "2m")
+	t.Setenv("OUTBOX_INTERVAL", "250ms")
 
 	cfg, err := config.Load()
 
@@ -66,6 +70,8 @@ func TestLoad_FromEnvironment(t *testing.T) {
 	assert.Equal(t, 15*time.Minute, cfg.JWTTTL)
 	assert.Equal(t, "operator", cfg.OperatorLogin)
 	assert.Equal(t, "operator-password", cfg.OperatorPassword)
+	assert.Equal(t, 2*time.Minute, cfg.ReservationTTL)
+	assert.Equal(t, 250*time.Millisecond, cfg.OutboxInterval)
 }
 
 func TestLoad_Invalid(t *testing.T) {

@@ -10,8 +10,122 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/masesmirnov/express-orders/internal/order"
+	"github.com/masesmirnov/express-orders/internal/outbox"
 	"github.com/masesmirnov/express-orders/internal/repository/memory"
 )
+
+const reservationID = "0193b0a6-7c1e-7000-8000-000000000001"
+
+func TestOrderRepository_OrderTakesOverScheduledRelease(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	reserved := newOrder(t)
+	reserved.ReservationID = reservationID
+
+	t.Run("order with a scheduled release is stored and nothing is released", func(t *testing.T) {
+		t.Parallel()
+
+		repository := memory.NewOrderRepository()
+		require.NoError(t, repository.ScheduleRelease(ctx, reservationID, 0))
+
+		_, err := repository.Create(ctx, reserved)
+		require.NoError(t, err)
+
+		_, found, err := repository.Claim(ctx)
+		require.NoError(t, err)
+		assert.False(t, found)
+	})
+
+	t.Run("order is rejected when the release has started", func(t *testing.T) {
+		t.Parallel()
+
+		repository := memory.NewOrderRepository()
+		require.NoError(t, repository.ScheduleRelease(ctx, reservationID, 0))
+		_, started, err := repository.Claim(ctx)
+		require.NoError(t, err)
+		require.True(t, started)
+
+		_, err = repository.Create(ctx, reserved)
+
+		require.ErrorIs(t, err, order.ErrReservationExpired)
+	})
+
+	t.Run("order is rejected when nothing was scheduled", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := memory.NewOrderRepository().Create(ctx, reserved)
+
+		require.ErrorIs(t, err, order.ErrReservationExpired)
+	})
+
+	t.Run("dropped release is not delivered", func(t *testing.T) {
+		t.Parallel()
+
+		repository := memory.NewOrderRepository()
+		require.NoError(t, repository.ScheduleRelease(ctx, reservationID, 0))
+		require.NoError(t, repository.DropRelease(ctx, reservationID))
+
+		_, found, err := repository.Claim(ctx)
+		require.NoError(t, err)
+		assert.False(t, found)
+	})
+}
+
+func TestOrderRepository_Outbox(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+
+	t.Run("release waits for its time", func(t *testing.T) {
+		t.Parallel()
+
+		repository := memory.NewOrderRepository()
+		require.NoError(t, repository.ScheduleRelease(ctx, reservationID, time.Hour))
+
+		_, found, err := repository.Claim(ctx)
+		require.NoError(t, err)
+		assert.False(t, found)
+	})
+
+	t.Run("claimed message is hidden until deleted or retried", func(t *testing.T) {
+		t.Parallel()
+
+		repository := memory.NewOrderRepository()
+		require.NoError(t, repository.ScheduleRelease(ctx, reservationID, 0))
+
+		claimed, found, err := repository.Claim(ctx)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, outbox.Message{ID: 1, Kind: outbox.KindReleaseReservation, Key: reservationID, Attempts: 1}, claimed)
+
+		_, found, err = repository.Claim(ctx)
+		require.NoError(t, err)
+		assert.False(t, found)
+
+		require.NoError(t, repository.Delete(ctx, claimed.ID))
+	})
+
+	t.Run("cancelled order with a reservation queues its release", func(t *testing.T) {
+		t.Parallel()
+
+		repository := memory.NewOrderRepository()
+		require.NoError(t, repository.ScheduleRelease(ctx, reservationID, time.Hour))
+		reserved := newOrder(t)
+		reserved.ReservationID = reservationID
+		created, err := repository.Create(ctx, reserved)
+		require.NoError(t, err)
+
+		require.NoError(t, created.ChangeStatus(order.StatusCancelled, time.Now().UTC()))
+		_, err = repository.Update(ctx, created)
+		require.NoError(t, err)
+
+		release, found, err := repository.Claim(ctx)
+		require.NoError(t, err)
+		require.True(t, found)
+		assert.Equal(t, reservationID, release.Key)
+	})
+}
 
 func newOrder(t *testing.T) order.Order {
 	t.Helper()

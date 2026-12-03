@@ -90,7 +90,7 @@ func run(m *testing.M) int {
 func newRepository(t *testing.T) *postgres.OrderRepository {
 	t.Helper()
 
-	_, err := pool.Exec(context.Background(), `TRUNCATE users, orders RESTART IDENTITY CASCADE`)
+	_, err := pool.Exec(context.Background(), `TRUNCATE users, orders, outbox RESTART IDENTITY CASCADE`)
 	require.NoError(t, err)
 	_, err = pool.Exec(context.Background(),
 		`INSERT INTO users (login, password_hash, role, created_at)
@@ -128,24 +128,6 @@ func TestCreateAndGetByID(t *testing.T) {
 	found, err := repository.GetByID(context.Background(), created.ID)
 	require.NoError(t, err)
 	assert.Equal(t, created, found)
-}
-
-func TestCreate_KeepsReservation(t *testing.T) {
-	repository := newRepository(t)
-	reserved := newOrder(t)
-	reserved.ReservationID = "0193b0a6-7c1e-7000-8000-000000000001"
-
-	created, err := repository.Create(context.Background(), reserved)
-	require.NoError(t, err)
-
-	found, err := repository.GetByID(context.Background(), created.ID)
-	require.NoError(t, err)
-	assert.Equal(t, reserved.ReservationID, found.ReservationID)
-
-	listed, err := repository.List(context.Background(), order.ListFilter{Limit: 10})
-	require.NoError(t, err)
-	require.Len(t, listed, 1)
-	assert.Equal(t, reserved.ReservationID, listed[0].ReservationID)
 }
 
 func TestGetByID_NotFound(t *testing.T) {

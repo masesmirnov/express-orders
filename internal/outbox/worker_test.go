@@ -1,0 +1,176 @@
+package outbox_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/masesmirnov/express-orders/internal/outbox"
+)
+
+type fakeStore struct {
+	mu       sync.Mutex
+	due      []outbox.Message
+	claimErr error
+	deleted  []int64
+}
+
+func (s *fakeStore) Claim(context.Context) (outbox.Message, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.claimErr != nil {
+		return outbox.Message{}, false, s.claimErr
+	}
+	if len(s.due) == 0 {
+		return outbox.Message{}, false, nil
+	}
+	message := s.due[0]
+	s.due = s.due[1:]
+	return message, true, nil
+}
+
+func (s *fakeStore) Delete(_ context.Context, id int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.deleted = append(s.deleted, id)
+	return nil
+}
+
+func (s *fakeStore) add(message outbox.Message) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.due = append(s.due, message)
+}
+
+func (s *fakeStore) deletedIDs() []int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return append([]int64(nil), s.deleted...)
+}
+
+func run(t *testing.T, store *fakeStore, handlers map[string]outbox.Handler) {
+	t.Helper()
+
+	worker := outbox.NewWorker(store, handlers, 5*time.Millisecond, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		worker.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+}
+
+func TestWorker_DeliversAndDeletes(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeStore{due: []outbox.Message{
+		{ID: 1, Kind: "release", Key: "a"},
+		{ID: 2, Kind: "release", Key: "b"},
+	}}
+	keys := make(chan string, 3)
+	run(t, store, map[string]outbox.Handler{
+		"release": func(_ context.Context, message outbox.Message) error {
+			keys <- message.Key
+			return nil
+		},
+	})
+
+	assert.Equal(t, "a", <-keys)
+	assert.Equal(t, "b", <-keys)
+	require.Eventually(t, func() bool { return len(store.deletedIDs()) == 2 }, time.Second, 5*time.Millisecond)
+
+	store.add(outbox.Message{ID: 3, Kind: "release", Key: "c"})
+
+	assert.Equal(t, "c", <-keys)
+	require.Eventually(t, func() bool { return len(store.deletedIDs()) == 3 }, time.Second, 5*time.Millisecond)
+	assert.Equal(t, []int64{1, 2, 3}, store.deletedIDs())
+}
+
+func TestWorker_KeepsMessageThatWasNotDelivered(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeStore{due: []outbox.Message{
+		{ID: 1, Kind: "release", Key: "catalog is down"},
+		{ID: 2, Kind: "unknown", Key: "nobody handles it"},
+		{ID: 3, Kind: "release", Key: "fine"},
+	}}
+	run(t, store, map[string]outbox.Handler{
+		"release": func(_ context.Context, message outbox.Message) error {
+			if message.ID == 1 {
+				return errors.New("catalog is unavailable")
+			}
+			return nil
+		},
+	})
+
+	require.Eventually(t, func() bool { return len(store.deletedIDs()) == 1 }, time.Second, 5*time.Millisecond)
+	assert.Equal(t, []int64{3}, store.deletedIDs())
+}
+
+func TestWorker_FinishesDeliveryOnShutdown(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeStore{due: []outbox.Message{{ID: 1, Kind: "release", Key: "a"}}}
+	started, release := make(chan struct{}), make(chan struct{})
+	handlers := map[string]outbox.Handler{
+		"release": func(ctx context.Context, _ outbox.Message) error {
+			close(started)
+			<-release
+			return ctx.Err()
+		},
+	}
+	worker := outbox.NewWorker(store, handlers, 5*time.Millisecond, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		worker.Run(ctx)
+	}()
+
+	<-started
+	cancel()
+	close(release)
+	<-done
+
+	assert.Equal(t, []int64{1}, store.deletedIDs())
+}
+
+func TestWorker_SurvivesStoreFailure(t *testing.T) {
+	t.Parallel()
+
+	store := &fakeStore{claimErr: errors.New("database is unavailable")}
+	delivered := make(chan struct{})
+	run(t, store, map[string]outbox.Handler{
+		"release": func(context.Context, outbox.Message) error {
+			close(delivered)
+			return nil
+		},
+	})
+
+	time.Sleep(20 * time.Millisecond)
+	store.mu.Lock()
+	store.claimErr = nil
+	store.due = []outbox.Message{{ID: 1, Kind: "release", Key: "a"}}
+	store.mu.Unlock()
+
+	select {
+	case <-delivered:
+	case <-time.After(time.Second):
+		t.Fatal("worker did not recover after the store failure")
+	}
+}

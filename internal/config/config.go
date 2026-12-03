@@ -28,6 +28,8 @@ type Config struct {
 	OperatorPassword string
 	CatalogAddr      string
 	CartAddr         string
+	ReservationTTL   time.Duration
+	OutboxInterval   time.Duration
 }
 
 type GRPC struct {
@@ -78,6 +80,15 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if cfg.JWTTTL, err = envDuration("JWT_TTL", time.Hour); err != nil {
+		return Config{}, err
+	}
+	if cfg.ReservationTTL, err = envDuration("RESERVATION_TTL", 30*time.Second); err != nil {
+		return Config{}, err
+	}
+	if cfg.ReservationTTL <= cfg.RequestTimeout {
+		return Config{}, errors.New("RESERVATION_TTL must be longer than REQUEST_TIMEOUT")
+	}
+	if cfg.OutboxInterval, err = envDuration("OUTBOX_INTERVAL", time.Second); err != nil {
 		return Config{}, err
 	}
 	if cfg.LogLevel, err = logLevel(); err != nil {

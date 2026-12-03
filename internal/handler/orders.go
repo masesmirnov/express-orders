@@ -58,7 +58,7 @@ func (h *Handler) createOrder(w http.ResponseWriter, r *http.Request) {
 //	@Success		201	{object}	order.Order
 //	@Failure		400	{object}	ErrorResponse	"Корзина пуста"
 //	@Failure		401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
-//	@Failure		409	{object}	ErrorResponse	"Товара не хватает или он снят с продажи"
+//	@Failure		409	{object}	ErrorResponse	"Товара не хватает, он снят с продажи или оформление шло дольше срока резерва"
 //	@Failure		503	{object}	ErrorResponse	"Каталог или корзина недоступны"
 //	@Router			/api/v1/orders/checkout [post]
 func (h *Handler) checkoutOrder(w http.ResponseWriter, r *http.Request) {
