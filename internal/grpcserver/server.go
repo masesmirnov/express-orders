@@ -9,6 +9,7 @@ import (
 	"runtime/debug"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
@@ -21,8 +22,9 @@ import (
 	"github.com/masesmirnov/express-orders/internal/requestid"
 )
 
-func New(logger *slog.Logger) *grpc.Server {
+func New(logger *slog.Logger, metrics prometheus.Registerer) *grpc.Server {
 	server := grpc.NewServer(grpc.ChainUnaryInterceptor(
+		metricsInterceptor(metrics),
 		loggingInterceptor(logger),
 		recoveryInterceptor(logger),
 		errorInterceptor(logger),

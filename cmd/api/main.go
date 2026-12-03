@@ -20,6 +20,7 @@ import (
 	"github.com/masesmirnov/express-orders/internal/outbox"
 	"github.com/masesmirnov/express-orders/internal/repository/postgres"
 	"github.com/masesmirnov/express-orders/internal/service"
+	"github.com/masesmirnov/express-orders/internal/telemetry"
 )
 
 //	@title						Экспресс-заказы
@@ -68,6 +69,11 @@ func run() error {
 		pool.Close()
 		logger.Info("database connections closed")
 	}()
+
+	metrics := telemetry.NewRegistry()
+	postgres.RegisterPoolMetrics(metrics, pool)
+	postgres.RegisterOutboxMetrics(metrics, pool)
+	opsStopped := telemetry.StartOps(ctx, cfg.OpsAddr, metrics, logger)
 
 	tokens, err := auth.NewTokenManager(cfg.JWTSecret, cfg.JWTTTL)
 	if err != nil {
@@ -122,7 +128,7 @@ func run() error {
 		}
 	}
 
-	worker := outbox.NewWorker(postgres.NewOutboxRepository(pool), deliveries, cfg.OutboxInterval, logger)
+	worker := outbox.NewWorker(postgres.NewOutboxRepository(pool), deliveries, cfg.OutboxInterval, logger, metrics)
 	workerStopped := make(chan struct{})
 	go func() {
 		defer close(workerStopped)
@@ -135,6 +141,7 @@ func run() error {
 		Tokens:         tokens,
 		Storage:        pool,
 		Logger:         logger,
+		Metrics:        metrics,
 		RequestTimeout: cfg.RequestTimeout,
 	})
 	err = httpserver.Run(ctx, router, httpserver.Config{
@@ -145,6 +152,7 @@ func run() error {
 
 	stop()
 	<-workerStopped
+	<-opsStopped
 	return err
 }
 

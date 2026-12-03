@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 const (
@@ -12,14 +14,21 @@ const (
 )
 
 type Worker struct {
-	store    Store
-	handlers map[string]Handler
-	interval time.Duration
-	logger   *slog.Logger
+	store      Store
+	handlers   map[string]Handler
+	interval   time.Duration
+	logger     *slog.Logger
+	deliveries *prometheus.CounterVec
 }
 
-func NewWorker(store Store, handlers map[string]Handler, interval time.Duration, logger *slog.Logger) *Worker {
-	return &Worker{store: store, handlers: handlers, interval: interval, logger: logger}
+func NewWorker(store Store, handlers map[string]Handler, interval time.Duration, logger *slog.Logger, metrics prometheus.Registerer) *Worker {
+	deliveries := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "outbox_deliveries_total",
+		Help: "Delivery attempts of outbox messages by kind and result.",
+	}, []string{"kind", "result"})
+	metrics.MustRegister(deliveries)
+
+	return &Worker{store: store, handlers: handlers, interval: interval, logger: logger, deliveries: deliveries}
 }
 
 // Run delivers due messages until ctx is cancelled. The message that is being
@@ -74,9 +83,11 @@ func (w *Worker) deliver(ctx context.Context, message Message) {
 	defer cancel()
 
 	if err := handle(deliveryCtx, message); err != nil {
+		w.deliveries.WithLabelValues(message.Kind, "failed").Inc()
 		logger.WarnContext(ctx, "outbox message was not delivered and will be retried", slog.String("error", err.Error()))
 		return
 	}
+	w.deliveries.WithLabelValues(message.Kind, "delivered").Inc()
 
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()

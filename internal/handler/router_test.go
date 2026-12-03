@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -52,6 +53,7 @@ func routerWith(orders handler.OrderService, pinger handler.Pinger, logger *slog
 		Tokens:         tokens,
 		Storage:        pinger,
 		Logger:         logger,
+		Metrics:        prometheus.NewRegistry(),
 		RequestTimeout: timeout,
 	})
 }

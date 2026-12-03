@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/prometheus/client_golang/prometheus"
 	httpSwagger "github.com/swaggo/http-swagger/v2"
 
 	"github.com/masesmirnov/express-orders/internal/auth"
@@ -35,6 +36,7 @@ type Dependencies struct {
 	Tokens         *auth.TokenManager
 	Storage        Pinger
 	Logger         *slog.Logger
+	Metrics        prometheus.Registerer
 	RequestTimeout time.Duration
 }
 
@@ -57,6 +59,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		logger:  deps.Logger,
 	}
 	router := chi.NewRouter()
+	router.Use(newHTTPMetrics(deps.Metrics).middleware)
 	router.Use(requestIDMiddleware)
 	router.Use(requestLoggingMiddleware(deps.Logger))
 	router.Use(recoveryMiddleware(deps.Logger))

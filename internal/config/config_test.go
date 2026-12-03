@@ -31,6 +31,7 @@ func TestLoad_Defaults(t *testing.T) {
 			DBConnMaxLifetime: 30 * time.Minute,
 		},
 		HTTPAddr:        ":8080",
+		OpsAddr:         ":9100",
 		RequestTimeout:  5 * time.Second,
 		ShutdownTimeout: 10 * time.Second,
 		LogLevel:        slog.LevelInfo,

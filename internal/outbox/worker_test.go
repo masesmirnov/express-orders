@@ -5,10 +5,13 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -59,10 +62,11 @@ func (s *fakeStore) deletedIDs() []int64 {
 	return append([]int64(nil), s.deleted...)
 }
 
-func run(t *testing.T, store *fakeStore, handlers map[string]outbox.Handler) {
+func run(t *testing.T, store *fakeStore, handlers map[string]outbox.Handler) *prometheus.Registry {
 	t.Helper()
 
-	worker := outbox.NewWorker(store, handlers, 5*time.Millisecond, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	registry := prometheus.NewRegistry()
+	worker := outbox.NewWorker(store, handlers, 5*time.Millisecond, slog.New(slog.NewJSONHandler(io.Discard, nil)), registry)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -73,6 +77,7 @@ func run(t *testing.T, store *fakeStore, handlers map[string]outbox.Handler) {
 		cancel()
 		<-done
 	})
+	return registry
 }
 
 func TestWorker_DeliversAndDeletes(t *testing.T) {
@@ -109,7 +114,7 @@ func TestWorker_KeepsMessageThatWasNotDelivered(t *testing.T) {
 		{ID: 2, Kind: "unknown", Key: "nobody handles it"},
 		{ID: 3, Kind: "release", Key: "fine"},
 	}}
-	run(t, store, map[string]outbox.Handler{
+	registry := run(t, store, map[string]outbox.Handler{
 		"release": func(_ context.Context, message outbox.Message) error {
 			if message.ID == 1 {
 				return errors.New("catalog is unavailable")
@@ -120,6 +125,12 @@ func TestWorker_KeepsMessageThatWasNotDelivered(t *testing.T) {
 
 	require.Eventually(t, func() bool { return len(store.deletedIDs()) == 1 }, time.Second, 5*time.Millisecond)
 	assert.Equal(t, []int64{3}, store.deletedIDs())
+	require.NoError(t, testutil.GatherAndCompare(registry, strings.NewReader(`
+		# HELP outbox_deliveries_total Delivery attempts of outbox messages by kind and result.
+		# TYPE outbox_deliveries_total counter
+		outbox_deliveries_total{kind="release",result="delivered"} 1
+		outbox_deliveries_total{kind="release",result="failed"} 1
+	`), "outbox_deliveries_total"))
 }
 
 func TestWorker_FinishesDeliveryOnShutdown(t *testing.T) {
@@ -134,7 +145,7 @@ func TestWorker_FinishesDeliveryOnShutdown(t *testing.T) {
 			return ctx.Err()
 		},
 	}
-	worker := outbox.NewWorker(store, handlers, 5*time.Millisecond, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	worker := outbox.NewWorker(store, handlers, 5*time.Millisecond, slog.New(slog.NewJSONHandler(io.Discard, nil)), prometheus.NewRegistry())
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

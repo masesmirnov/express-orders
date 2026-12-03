@@ -16,6 +16,7 @@ import (
 	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/handler"
 	"github.com/masesmirnov/express-orders/internal/httpserver"
+	"github.com/masesmirnov/express-orders/internal/telemetry"
 )
 
 func main() {
@@ -63,6 +64,9 @@ func run() error {
 	}
 	defer func() { _ = cartConn.Close() }()
 
+	metrics := telemetry.NewRegistry()
+	opsStopped := telemetry.StartOps(ctx, cfg.OpsAddr, metrics, logger)
+
 	router := handler.NewGatewayRouter(handler.GatewayDependencies{
 		Catalog: grpcclient.NewCatalog(catalogConn),
 		Cart:    grpcclient.NewCart(cartConn),
@@ -74,13 +78,18 @@ func run() error {
 			httpserver.ReadyEndpoint(ordersURL.JoinPath("ready").String()),
 		},
 		Logger:         logger,
+		Metrics:        metrics,
 		RequestTimeout: cfg.RequestTimeout,
 	})
-	return httpserver.Run(ctx, router, httpserver.Config{
+	err = httpserver.Run(ctx, router, httpserver.Config{
 		Address:         cfg.HTTPAddr,
 		RequestTimeout:  cfg.RequestTimeout,
 		ShutdownTimeout: cfg.ShutdownTimeout,
 	}, logger)
+
+	stop()
+	<-opsStopped
+	return err
 }
 
 func checkReady() error {

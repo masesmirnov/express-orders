@@ -5,6 +5,7 @@ package postgres_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -348,6 +351,55 @@ func TestOutbox_ConcurrentWorkersClaimEveryMessageOnce(t *testing.T) {
 		seen[id] = true
 	}
 	assert.Len(t, seen, total)
+}
+
+func TestOutbox_Metrics(t *testing.T) {
+	orders, messages := newOutbox(t)
+	ctx := context.Background()
+	registry := prometheus.NewRegistry()
+	postgres.RegisterOutboxMetrics(registry, pool)
+	postgres.RegisterPoolMetrics(registry, pool)
+
+	require.NoError(t, orders.ScheduleRelease(ctx, uuid.NewString(), time.Hour))
+	require.NoError(t, orders.ScheduleRelease(ctx, uuid.NewString(), 0))
+	_, claimed, err := messages.Claim(ctx)
+	require.NoError(t, err)
+	require.True(t, claimed)
+	_, err = orders.Create(ctx, newOrder(t))
+	require.NoError(t, err)
+	_, err = orders.Create(ctx, newOrder(t))
+	require.NoError(t, err)
+
+	require.NoError(t, testutil.GatherAndCompare(registry, strings.NewReader(`
+		# HELP outbox_messages Messages in the outbox by kind and state: scheduled for later, due now, retrying after a failure.
+		# TYPE outbox_messages gauge
+		outbox_messages{kind="order_event",state="due"} 2
+		outbox_messages{kind="order_event",state="retrying"} 0
+		outbox_messages{kind="order_event",state="scheduled"} 0
+		outbox_messages{kind="release_reservation",state="due"} 0
+		outbox_messages{kind="release_reservation",state="retrying"} 1
+		outbox_messages{kind="release_reservation",state="scheduled"} 1
+	`), "outbox_messages"))
+
+	_, err = pool.Exec(ctx, `UPDATE outbox SET available_at = now() - interval '90 seconds' WHERE kind = $1`, outbox.KindOrderEvent)
+	require.NoError(t, err)
+	families, err := registry.Gather()
+	require.NoError(t, err)
+	ages := map[string]float64{}
+	var maxConnections float64
+	for _, family := range families {
+		for _, metric := range family.GetMetric() {
+			switch family.GetName() {
+			case "outbox_oldest_due_message_age_seconds":
+				ages[metric.GetLabel()[0].GetValue()] = metric.GetGauge().GetValue()
+			case "db_pool_max_connections":
+				maxConnections = metric.GetGauge().GetValue()
+			}
+		}
+	}
+	assert.InDelta(t, 90, ages[outbox.KindOrderEvent], 5)
+	assert.Zero(t, ages[outbox.KindReleaseReservation])
+	assert.Equal(t, float64(10), maxConnections)
 }
 
 func TestOutbox_OrderAndReleaseNeverBothHappen(t *testing.T) {

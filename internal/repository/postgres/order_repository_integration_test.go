@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -311,6 +312,7 @@ func TestAPI_OrderLifecycle(t *testing.T) {
 		Tokens:         tokens,
 		Storage:        pool,
 		Logger:         slog.New(slog.NewJSONHandler(io.Discard, nil)),
+		Metrics:        prometheus.NewRegistry(),
 		RequestTimeout: 5 * time.Second,
 	})
 

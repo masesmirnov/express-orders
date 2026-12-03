@@ -14,6 +14,7 @@ import (
 	catalogv1 "github.com/masesmirnov/express-orders/internal/gen/catalog/v1"
 	"github.com/masesmirnov/express-orders/internal/grpcserver"
 	"github.com/masesmirnov/express-orders/internal/repository/postgres"
+	"github.com/masesmirnov/express-orders/internal/telemetry"
 )
 
 func main() {
@@ -56,9 +57,17 @@ func run() error {
 		logger.Info("database connections closed")
 	}()
 
-	server := grpcserver.New(logger)
+	metrics := telemetry.NewRegistry()
+	postgres.RegisterPoolMetrics(metrics, pool)
+	opsStopped := telemetry.StartOps(ctx, cfg.OpsAddr, metrics, logger)
+
+	server := grpcserver.New(logger, metrics)
 	service := catalog.NewService(postgres.NewProductRepository(pool))
 	catalogv1.RegisterCatalogServiceServer(server, grpcserver.NewCatalogServer(service))
 
-	return grpcserver.Serve(ctx, server, cfg.GRPCAddr, cfg.ShutdownTimeout, logger)
+	err = grpcserver.Serve(ctx, server, cfg.GRPCAddr, cfg.ShutdownTimeout, logger)
+
+	stop()
+	<-opsStopped
+	return err
 }

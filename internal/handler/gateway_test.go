@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -53,7 +54,7 @@ func newGateway(t *testing.T) http.Handler {
 
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 
-	backend := grpcserver.New(logger)
+	backend := grpcserver.New(logger, prometheus.NewRegistry())
 	products := memory.NewProductRepository(
 		catalog.Product{ID: 1, Name: "Молоко 3,2%", Price: 8990, Stock: 10},
 		catalog.Product{ID: 2, Name: "Шоколад тёмный", Price: 12990, Stock: 3},
@@ -84,7 +85,7 @@ func newGateway(t *testing.T) http.Handler {
 		outbox.KindOrderEvent: func(context.Context, outbox.Message) error {
 			return nil
 		},
-	}, 5*time.Millisecond, logger)
+	}, 5*time.Millisecond, logger, prometheus.NewRegistry())
 	ctx, stop := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() {
@@ -107,6 +108,7 @@ func newGateway(t *testing.T) http.Handler {
 		Tokens:         tokens,
 		Storage:        storage{},
 		Logger:         logger,
+		Metrics:        prometheus.NewRegistry(),
 		RequestTimeout: time.Second,
 	}))
 	t.Cleanup(orders.Close)
@@ -120,6 +122,7 @@ func newGateway(t *testing.T) http.Handler {
 		Orders:         handler.NewOrdersProxy(ordersURL),
 		Backends:       handler.Pingers{grpcclient.NewHealth(connection), storage{}},
 		Logger:         logger,
+		Metrics:        prometheus.NewRegistry(),
 		RequestTimeout: time.Second,
 	})
 }

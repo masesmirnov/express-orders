@@ -5,9 +5,12 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -28,7 +31,13 @@ import (
 func dial(t *testing.T) *grpc.ClientConn {
 	t.Helper()
 
-	server := grpcserver.New(slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	return dialWithMetrics(t, prometheus.NewRegistry())
+}
+
+func dialWithMetrics(t *testing.T, registry *prometheus.Registry) *grpc.ClientConn {
+	t.Helper()
+
+	server := grpcserver.New(slog.New(slog.NewJSONHandler(io.Discard, nil)), registry)
 	products := memory.NewProductRepository(
 		catalog.Product{ID: 1, Name: "Молоко 3,2%", Price: 8990, Stock: 5},
 		catalog.Product{ID: 2, Name: "Хлеб бородинский", Price: 5490, Stock: 0},
@@ -120,6 +129,28 @@ func TestCatalogServer_ErrorCodes(t *testing.T) {
 
 	_, err := client.ListProducts(context.Background(), &catalogv1.ListProductsRequest{Limit: -1})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+}
+
+func TestMetrics_CountCallsByMethodAndCode(t *testing.T) {
+	t.Parallel()
+
+	registry := prometheus.NewRegistry()
+	client := catalogv1.NewCatalogServiceClient(dialWithMetrics(t, registry))
+	ctx := context.Background()
+
+	_, err := client.ListProducts(ctx, &catalogv1.ListProductsRequest{})
+	require.NoError(t, err)
+	_, err = client.ListProducts(ctx, &catalogv1.ListProductsRequest{})
+	require.NoError(t, err)
+	_, err = client.ListProducts(ctx, &catalogv1.ListProductsRequest{Limit: -1})
+	require.Error(t, err)
+
+	require.NoError(t, testutil.GatherAndCompare(registry, strings.NewReader(`
+		# HELP grpc_server_handled_total gRPC calls by method and status code.
+		# TYPE grpc_server_handled_total counter
+		grpc_server_handled_total{code="InvalidArgument",method="/catalog.v1.CatalogService/ListProducts"} 1
+		grpc_server_handled_total{code="OK",method="/catalog.v1.CatalogService/ListProducts"} 2
+	`), "grpc_server_handled_total"))
 }
 
 func TestCartServer(t *testing.T) {
