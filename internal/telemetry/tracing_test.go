@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/masesmirnov/express-orders/internal/telemetry"
@@ -52,8 +55,20 @@ func TestTraceLogs(t *testing.T) {
 }
 
 func TestStartTracing_OffWithoutEndpoint(t *testing.T) {
-	stop, err := telemetry.StartTracing(context.Background(), "orders", "", slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	incoming := http.Header{}
+	incoming.Set("traceparent", traceParent)
 
+	stop, err := telemetry.StartTracing(context.Background(), "orders", "", slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	require.NoError(t, err)
-	stop()
+	defer stop()
+	ctx := otel.GetTextMapPropagator().Extract(context.Background(), propagation.HeaderCarrier(incoming))
+	ctx, span := otel.Tracer("test").Start(ctx, "handle request")
+	defer span.End()
+	outgoing := http.Header{}
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(outgoing))
+
+	assert.False(t, span.IsRecording())
+	assert.Equal(t, traceID, span.SpanContext().TraceID().String())
+	assert.Equal(t, traceParent, outgoing.Get("traceparent"))
+	assert.Equal(t, traceParent, telemetry.TraceParent(ctx))
 }

@@ -2,7 +2,9 @@ package events_test
 
 import (
 	"fmt"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -10,8 +12,37 @@ import (
 	"github.com/masesmirnov/express-orders/internal/events"
 )
 
+const waitTimeout = time.Second
+
 func event(orderID, version int) []byte {
 	return fmt.Appendf(nil, `{"type":"order.status_changed","order_id":%d,"version":%d}`, orderID, version)
+}
+
+func receive(t *testing.T, stream <-chan []byte) []byte {
+	t.Helper()
+
+	select {
+	case payload := <-stream:
+		return payload
+	case <-time.After(waitTimeout):
+		t.Fatal("no event arrived")
+		return nil
+	}
+}
+
+func requireClosed(t *testing.T, stream <-chan []byte) {
+	t.Helper()
+
+	for {
+		select {
+		case _, open := <-stream:
+			if !open {
+				return
+			}
+		case <-time.After(waitTimeout):
+			t.Fatal("stream was not closed")
+		}
+	}
 }
 
 func TestHub_DropsRepeatsAndOlderVersions(t *testing.T) {
@@ -19,34 +50,41 @@ func TestHub_DropsRepeatsAndOlderVersions(t *testing.T) {
 
 	tests := []struct {
 		name    string
+		before  [][]byte
 		payload []byte
 		want    bool
 	}{
 		{name: "first event of an order", payload: event(7, 1), want: true},
-		{name: "the same event again", payload: event(7, 1), want: false},
-		{name: "next version", payload: event(7, 3), want: true},
-		{name: "older version that arrived late", payload: event(7, 2), want: false},
-		{name: "another order", payload: event(8, 1), want: true},
+		{name: "the same event again", before: [][]byte{event(7, 1)}, payload: event(7, 1), want: false},
+		{name: "next version", before: [][]byte{event(7, 1)}, payload: event(7, 3), want: true},
+		{name: "older version that arrived late", before: [][]byte{event(7, 1), event(7, 3)}, payload: event(7, 2), want: false},
+		{name: "another order", before: [][]byte{event(7, 3)}, payload: event(8, 1), want: true},
 		{name: "not an event", payload: []byte(`{"hello":"world"}`), want: false},
 		{name: "broken JSON", payload: []byte(`{`), want: false},
 	}
 
-	hub := events.NewHub()
-	stream, cancel := hub.Subscribe()
-	defer cancel()
-
-	delivered := 0
 	for _, tt := range tests {
-		assert.Equal(t, tt.want, hub.Publish(tt.payload), tt.name)
-		if tt.want {
-			delivered++
-		}
-	}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	require.Len(t, stream, delivered)
-	assert.JSONEq(t, string(event(7, 1)), string(<-stream))
-	assert.JSONEq(t, string(event(7, 3)), string(<-stream))
-	assert.JSONEq(t, string(event(8, 1)), string(<-stream))
+			hub := events.NewHub()
+			for _, payload := range tt.before {
+				require.True(t, hub.Publish(payload))
+			}
+			stream, cancel := hub.Subscribe()
+			defer cancel()
+
+			published := hub.Publish(tt.payload)
+
+			assert.Equal(t, tt.want, published)
+			if !tt.want {
+				assert.Empty(t, stream)
+				return
+			}
+			require.Len(t, stream, 1)
+			assert.JSONEq(t, string(tt.payload), string(<-stream))
+		})
+	}
 }
 
 func TestHub_SlowWatcherDoesNotBlockTheOthers(t *testing.T) {
@@ -59,15 +97,15 @@ func TestHub_SlowWatcherDoesNotBlockTheOthers(t *testing.T) {
 	defer cancelFast()
 
 	const sent = 200
-	received := 0
 	for version := 1; version <= sent; version++ {
 		require.True(t, hub.Publish(event(1, version)))
-		<-fast
-		received++
+
+		assert.JSONEq(t, string(event(1, version)), string(receive(t, fast)))
 	}
 
-	assert.Equal(t, sent, received)
-	assert.Less(t, len(slow), sent)
+	require.Less(t, cap(slow), sent)
+	assert.Equal(t, cap(slow), len(slow))
+	assert.JSONEq(t, string(event(1, 1)), string(<-slow))
 }
 
 func TestHub_CloseEndsEveryStream(t *testing.T) {
@@ -98,4 +136,54 @@ func TestHub_CancelledWatcherGetsNothing(t *testing.T) {
 	require.True(t, hub.Publish(event(1, 1)))
 
 	assert.Empty(t, stream)
+}
+
+func TestHub_ConcurrentPublishSubscribeAndClose(t *testing.T) {
+	t.Parallel()
+
+	const (
+		publishers = 8
+		watchers   = 8
+		versions   = 100
+	)
+	hub := events.NewHub()
+	start := make(chan struct{})
+	kept := make(chan (<-chan []byte), watchers)
+	var wg sync.WaitGroup
+	for publisher := range publishers {
+		wg.Go(func() {
+			<-start
+			for version := 1; version <= versions; version++ {
+				hub.Publish(event(publisher+1, version))
+			}
+		})
+	}
+	for watcher := range watchers {
+		wg.Go(func() {
+			<-start
+			stream, cancel := hub.Subscribe()
+			if watcher%2 == 0 {
+				select {
+				case <-stream:
+				default:
+				}
+				cancel()
+				return
+			}
+			kept <- stream
+		})
+	}
+	wg.Go(func() {
+		<-start
+		hub.Close()
+	})
+
+	close(start)
+	wg.Wait()
+	close(kept)
+
+	for stream := range kept {
+		requireClosed(t, stream)
+	}
+	assert.True(t, hub.Publish(event(publishers+1, 1)))
 }

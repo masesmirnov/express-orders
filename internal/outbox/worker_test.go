@@ -3,11 +3,13 @@ package outbox_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,10 +22,13 @@ import (
 )
 
 type fakeStore struct {
-	mu       sync.Mutex
-	due      []outbox.Message
-	claimErr error
-	deleted  []int64
+	mu           sync.Mutex
+	due          []outbox.Message
+	claimErr     error
+	failedClaims int
+	deleted      []int64
+	redeliver    bool
+	pending      []outbox.Message
 }
 
 func (s *fakeStore) Claim(_ context.Context, limit int) ([]outbox.Message, error) {
@@ -31,10 +36,16 @@ func (s *fakeStore) Claim(_ context.Context, limit int) ([]outbox.Message, error
 	defer s.mu.Unlock()
 
 	if s.claimErr != nil {
+		s.failedClaims++
 		return nil, s.claimErr
+	}
+	if len(s.due) == 0 && s.redeliver {
+		s.due, s.pending = s.pending, nil
+		return nil, nil
 	}
 	claimed := s.due[:min(limit, len(s.due))]
 	s.due = s.due[len(claimed):]
+	s.pending = append(s.pending, claimed...)
 	return claimed, nil
 }
 
@@ -44,6 +55,9 @@ func (s *fakeStore) Delete(_ context.Context, ids ...int64) error {
 
 	s.deleted = append(s.deleted, ids...)
 	slices.Sort(s.deleted)
+	s.pending = slices.DeleteFunc(s.pending, func(message outbox.Message) bool {
+		return slices.Contains(ids, message.ID)
+	})
 	return nil
 }
 
@@ -59,6 +73,26 @@ func (s *fakeStore) deletedIDs() []int64 {
 	defer s.mu.Unlock()
 
 	return append([]int64(nil), s.deleted...)
+}
+
+func (s *fakeStore) failedClaimCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.failedClaims
+}
+
+func receive[T any](t *testing.T, ch <-chan T) T {
+	t.Helper()
+
+	select {
+	case value := <-ch:
+		return value
+	case <-time.After(time.Second):
+		t.Fatal("nothing arrived in time")
+		var zero T
+		return zero
+	}
 }
 
 func run(t *testing.T, store *fakeStore, handlers map[string]outbox.Handler) *prometheus.Registry {
@@ -94,12 +128,12 @@ func TestWorker_DeliversAndDeletes(t *testing.T) {
 		},
 	})
 
-	assert.ElementsMatch(t, []string{"a", "b"}, []string{<-keys, <-keys})
+	assert.ElementsMatch(t, []string{"a", "b"}, []string{receive(t, keys), receive(t, keys)})
 	require.Eventually(t, func() bool { return len(store.deletedIDs()) == 2 }, time.Second, 5*time.Millisecond)
 
 	store.add(outbox.Message{ID: 3, Kind: "release", Key: "c"})
 
-	assert.Equal(t, "c", <-keys)
+	assert.Equal(t, "c", receive(t, keys))
 	require.Eventually(t, func() bool { return len(store.deletedIDs()) == 3 }, time.Second, 5*time.Millisecond)
 	assert.Equal(t, []int64{1, 2, 3}, store.deletedIDs())
 }
@@ -110,7 +144,7 @@ func TestWorker_DeliversABatchInParallel(t *testing.T) {
 	const messages = 10
 	store := &fakeStore{}
 	for id := int64(1); id <= messages; id++ {
-		store.due = append(store.due, outbox.Message{ID: id, Kind: "release", Key: "a"})
+		store.due = append(store.due, outbox.Message{ID: id, Kind: "release", Key: fmt.Sprintf("product-%d", id)})
 	}
 	var inFlight sync.WaitGroup
 	inFlight.Add(messages)
@@ -162,6 +196,35 @@ func TestWorker_KeepsMessageThatWasNotDelivered(t *testing.T) {
 	`), "outbox_deliveries_total"))
 }
 
+func TestWorker_RetriesMessageUntilItIsDelivered(t *testing.T) {
+	t.Parallel()
+
+	const failures = 3
+	store := &fakeStore{redeliver: true, due: []outbox.Message{
+		{ID: 1, Kind: "release", Key: "catalog is down"},
+		{ID: 2, Kind: "release", Key: "fine"},
+	}}
+	var attempts atomic.Int32
+	deletedBeforeSuccess := make(chan []int64, 1)
+	run(t, store, map[string]outbox.Handler{
+		"release": func(_ context.Context, message outbox.Message) error {
+			if message.ID != 1 {
+				return nil
+			}
+			if attempts.Add(1) <= failures {
+				return errors.New("catalog is unavailable")
+			}
+			deletedBeforeSuccess <- store.deletedIDs()
+			return nil
+		},
+	})
+
+	assert.Equal(t, []int64{2}, receive(t, deletedBeforeSuccess))
+	require.Eventually(t, func() bool { return len(store.deletedIDs()) == 2 }, time.Second, 5*time.Millisecond)
+	assert.Equal(t, []int64{1, 2}, store.deletedIDs())
+	assert.Equal(t, int32(failures+1), attempts.Load())
+}
+
 func TestWorker_FinishesDeliveryOnShutdown(t *testing.T) {
 	t.Parallel()
 
@@ -182,10 +245,10 @@ func TestWorker_FinishesDeliveryOnShutdown(t *testing.T) {
 		worker.Run(ctx)
 	}()
 
-	<-started
+	receive(t, started)
 	cancel()
 	close(release)
-	<-done
+	receive(t, done)
 
 	assert.Equal(t, []int64{1}, store.deletedIDs())
 }
@@ -202,7 +265,8 @@ func TestWorker_SurvivesStoreFailure(t *testing.T) {
 		},
 	})
 
-	time.Sleep(20 * time.Millisecond)
+	require.Eventually(t, func() bool { return store.failedClaimCount() >= 2 }, time.Second, 5*time.Millisecond,
+		"the worker keeps claiming after a failed claim")
 	store.mu.Lock()
 	store.claimErr = nil
 	store.due = []outbox.Message{{ID: 1, Kind: "release", Key: "a"}}
