@@ -149,6 +149,7 @@ func TestCreate_SavesNothingWhenItemIsRejected(t *testing.T) {
 	assert.Zero(t, count(t, "orders"))
 	assert.Zero(t, count(t, "order_items"))
 	assert.Zero(t, count(t, "order_status_history"))
+	assert.Zero(t, count(t, "outbox"))
 }
 
 func TestList(t *testing.T) {

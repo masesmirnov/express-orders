@@ -2,7 +2,10 @@ package outbox
 
 import "context"
 
-const KindReleaseReservation = "release_reservation"
+const (
+	KindReleaseReservation = "release_reservation"
+	KindOrderEvent         = "order_event"
+)
 
 type Message struct {
 	ID       int64
@@ -17,8 +20,10 @@ type Message struct {
 //
 // Claim hands out one due message and hides it from other workers until its
 // next attempt. Every claim doubles the pause, so a message whose delivery
-// failed or whose worker died comes back by itself. Delete removes a message
-// that was delivered.
+// failed or whose worker died comes back by itself. Messages of one kind with
+// the same key are handed out strictly in the order they were saved: the next
+// one waits until the previous one is deleted. Delete removes a message that
+// was delivered.
 type Store interface {
 	Claim(ctx context.Context) (Message, bool, error)
 	Delete(ctx context.Context, id int64) error

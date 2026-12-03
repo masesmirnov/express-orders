@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -30,6 +31,8 @@ type Config struct {
 	CartAddr         string
 	ReservationTTL   time.Duration
 	OutboxInterval   time.Duration
+	KafkaBrokers     []string
+	KafkaTopic       string
 }
 
 type GRPC struct {
@@ -58,6 +61,10 @@ func Load() (Config, error) {
 		OperatorPassword: os.Getenv("OPERATOR_PASSWORD"),
 		CatalogAddr:      os.Getenv("CATALOG_GRPC_ADDR"),
 		CartAddr:         os.Getenv("CART_GRPC_ADDR"),
+		KafkaTopic:       envOrDefault("KAFKA_TOPIC", "orders.events"),
+	}
+	if brokers := os.Getenv("KAFKA_BROKERS"); brokers != "" {
+		cfg.KafkaBrokers = strings.Split(brokers, ",")
 	}
 	if cfg.JWTSecret == "" {
 		return Config{}, errors.New("JWT_SECRET is required")

@@ -2,7 +2,9 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -49,6 +51,7 @@ func (r *OrderRepository) Create(_ context.Context, value order.Order) (order.Or
 	value.ID = r.nextID
 	r.nextID++
 	r.items = append(r.items, clone(value))
+	r.addEvent(value)
 	return value, nil
 }
 
@@ -116,6 +119,7 @@ func (r *OrderRepository) Update(_ context.Context, value order.Order) (order.Or
 
 	value.Version++
 	r.items[index] = clone(value)
+	r.addEvent(value)
 	if value.Status == order.StatusCancelled && value.ReservationID != "" {
 		r.addRelease(value.ReservationID, 0)
 	}
@@ -147,7 +151,7 @@ func (r *OrderRepository) Claim(context.Context) (outbox.Message, bool, error) {
 	now := time.Now()
 	for i := range r.messages {
 		claimed := &r.messages[i]
-		if claimed.availableAt.After(now) {
+		if claimed.availableAt.After(now) || r.hasEarlier(i) {
 			continue
 		}
 		claimed.availableAt = now.Add(5 * time.Second << min(claimed.Attempts, 6))
@@ -168,11 +172,27 @@ func (r *OrderRepository) Delete(_ context.Context, id int64) error {
 }
 
 func (r *OrderRepository) addRelease(reservationID string, after time.Duration) {
-	r.messages = append(r.messages, message{
-		Message:     outbox.Message{ID: r.nextMessageID, Kind: outbox.KindReleaseReservation, Key: reservationID},
-		availableAt: time.Now().Add(after),
-	})
+	r.addMessage(outbox.Message{Kind: outbox.KindReleaseReservation, Key: reservationID}, after)
+}
+
+func (r *OrderRepository) addEvent(value order.Order) {
+	payload, err := json.Marshal(value.LastEvent())
+	if err != nil {
+		panic(err)
+	}
+	r.addMessage(outbox.Message{Kind: outbox.KindOrderEvent, Key: strconv.FormatInt(value.ID, 10), Payload: payload}, 0)
+}
+
+func (r *OrderRepository) addMessage(added outbox.Message, after time.Duration) {
+	added.ID = r.nextMessageID
 	r.nextMessageID++
+	r.messages = append(r.messages, message{Message: added, availableAt: time.Now().Add(after)})
+}
+
+func (r *OrderRepository) hasEarlier(index int) bool {
+	return slices.ContainsFunc(r.messages[:index], func(earlier message) bool {
+		return earlier.Kind == r.messages[index].Kind && earlier.Key == r.messages[index].Key
+	})
 }
 
 func (r *OrderRepository) indexOf(id int64) int {

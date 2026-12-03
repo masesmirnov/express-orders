@@ -25,10 +25,20 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 15
+      kafka:
+        image: apache/kafka:4.4.0
+        ports:
+          - 9092:9092
+        options: >-
+          --health-cmd "nc -z localhost 9092"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       TEST_DATABASE_URL: postgres://orders:orders@localhost:5432/orders_test?sslmode=disable
       TEST_CATALOG_DATABASE_URL: postgres://orders:orders@localhost:5432/catalog_test?sslmode=disable
       TEST_CART_DATABASE_URL: postgres://orders:orders@localhost:5432/cart_test?sslmode=disable
+      TEST_KAFKA_BROKERS: localhost:9092
     steps:
       - uses: actions/checkout@v7
 
@@ -57,7 +67,7 @@ jobs:
         run: go test -race -count=1 ./...
 
       - name: Integration tests
-        run: go test -race -count=1 -tags=integration ./internal/repository/postgres/...
+        run: go test -race -count=1 -tags=integration ./internal/repository/postgres/... ./internal/broker/...
 
       - name: Build
         run: go build ./...

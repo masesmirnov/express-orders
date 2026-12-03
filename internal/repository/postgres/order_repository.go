@@ -2,8 +2,10 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,6 +17,8 @@ import (
 )
 
 const idempotencyKeyIndex = "orders_customer_id_idempotency_key_idx"
+
+const insertOrderEvent = `INSERT INTO outbox (kind, key, payload) VALUES ($1, $2, $3)`
 
 type OrderRepository struct {
 	pool *pgxpool.Pool
@@ -75,8 +79,13 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 			value.ID, change.Status, change.ChangedAt,
 		)
 	}
+	event, err := json.Marshal(value.LastEvent())
+	if err != nil {
+		return order.Order{}, fmt.Errorf("encode order event: %w", err)
+	}
+	batch.Queue(insertOrderEvent, outbox.KindOrderEvent, strconv.FormatInt(value.ID, 10), event)
 	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
-		return order.Order{}, fmt.Errorf("insert order items and history: %w", err)
+		return order.Order{}, fmt.Errorf("insert order items, history and event: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -228,6 +237,15 @@ func (r *OrderRepository) Update(ctx context.Context, value order.Order) (order.
 		return order.Order{}, fmt.Errorf("insert status history: %w", err)
 	}
 
+	value.Version++
+	event, err := json.Marshal(value.LastEvent())
+	if err != nil {
+		return order.Order{}, fmt.Errorf("encode order event: %w", err)
+	}
+	if _, err := tx.Exec(ctx, insertOrderEvent, outbox.KindOrderEvent, strconv.FormatInt(value.ID, 10), event); err != nil {
+		return order.Order{}, fmt.Errorf("insert order event: %w", err)
+	}
+
 	if value.Status == order.StatusCancelled && value.ReservationID != "" {
 		_, err = tx.Exec(ctx,
 			`INSERT INTO outbox (kind, key)
@@ -242,7 +260,6 @@ func (r *OrderRepository) Update(ctx context.Context, value order.Order) (order.
 	if err := tx.Commit(ctx); err != nil {
 		return order.Order{}, fmt.Errorf("commit transaction: %w", err)
 	}
-	value.Version++
 	return value, nil
 }
 

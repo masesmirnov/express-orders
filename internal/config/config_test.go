@@ -38,6 +38,7 @@ func TestLoad_Defaults(t *testing.T) {
 		JWTTTL:          time.Hour,
 		ReservationTTL:  30 * time.Second,
 		OutboxInterval:  time.Second,
+		KafkaTopic:      "orders.events",
 	}, cfg)
 }
 
@@ -56,6 +57,8 @@ func TestLoad_FromEnvironment(t *testing.T) {
 	t.Setenv("OPERATOR_PASSWORD", "operator-password")
 	t.Setenv("RESERVATION_TTL", "2m")
 	t.Setenv("OUTBOX_INTERVAL", "250ms")
+	t.Setenv("KAFKA_BROKERS", "kafka-1:9092,kafka-2:9092")
+	t.Setenv("KAFKA_TOPIC", "orders.events.v2")
 
 	cfg, err := config.Load()
 
@@ -72,6 +75,8 @@ func TestLoad_FromEnvironment(t *testing.T) {
 	assert.Equal(t, "operator-password", cfg.OperatorPassword)
 	assert.Equal(t, 2*time.Minute, cfg.ReservationTTL)
 	assert.Equal(t, 250*time.Millisecond, cfg.OutboxInterval)
+	assert.Equal(t, []string{"kafka-1:9092", "kafka-2:9092"}, cfg.KafkaBrokers)
+	assert.Equal(t, "orders.events.v2", cfg.KafkaTopic)
 }
 
 func TestLoad_Invalid(t *testing.T) {

@@ -4,11 +4,14 @@ package postgres_test
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -21,6 +24,16 @@ func newOutbox(t *testing.T) (*postgres.OrderRepository, *postgres.OutboxReposit
 	t.Helper()
 
 	return newRepository(t), postgres.NewOutboxRepository(pool)
+}
+
+func queued(t *testing.T, kind string) []string {
+	t.Helper()
+
+	rows, err := pool.Query(context.Background(), `SELECT key FROM outbox WHERE kind = $1 ORDER BY id`, kind)
+	require.NoError(t, err)
+	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	return keys
 }
 
 func reservedOrder(t *testing.T) order.Order {
@@ -95,7 +108,7 @@ func TestOutbox_OrderTakesOverScheduledRelease(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("order with a scheduled release is stored and nothing is released", func(t *testing.T) {
-		orders, messages := newOutbox(t)
+		orders, _ := newOutbox(t)
 		reserved := reservedOrder(t)
 		require.NoError(t, orders.ScheduleRelease(ctx, reserved.ReservationID, 0))
 
@@ -110,10 +123,7 @@ func TestOutbox_OrderTakesOverScheduledRelease(t *testing.T) {
 		require.Len(t, listed, 1)
 		assert.Equal(t, reserved.ReservationID, listed[0].ReservationID)
 
-		_, claimed, err := messages.Claim(ctx)
-		require.NoError(t, err)
-		assert.False(t, claimed)
-		assert.Zero(t, count(t, "outbox"))
+		assert.Empty(t, queued(t, outbox.KindReleaseReservation))
 	})
 
 	t.Run("order is rejected when the release has started", func(t *testing.T) {
@@ -152,9 +162,7 @@ func TestOutbox_OrderTakesOverScheduledRelease(t *testing.T) {
 		_, err = orders.Create(ctx, second)
 
 		require.ErrorIs(t, err, order.ErrDuplicateRequest)
-		var left string
-		require.NoError(t, pool.QueryRow(ctx, `SELECT key FROM outbox`).Scan(&left))
-		assert.Equal(t, second.ReservationID, left)
+		assert.Equal(t, []string{second.ReservationID}, queued(t, outbox.KindReleaseReservation))
 	})
 }
 
@@ -177,7 +185,7 @@ func TestOutbox_DropRelease(t *testing.T) {
 }
 
 func TestOutbox_CancelledOrderQueuesItsRelease(t *testing.T) {
-	orders, messages := newOutbox(t)
+	orders, _ := newOutbox(t)
 	ctx := context.Background()
 	reserved := reservedOrder(t)
 	require.NoError(t, orders.ScheduleRelease(ctx, reserved.ReservationID, time.Hour))
@@ -188,23 +196,19 @@ func TestOutbox_CancelledOrderQueuesItsRelease(t *testing.T) {
 	require.NoError(t, processing.ChangeStatus(order.StatusProcessing, time.Now().UTC()))
 	processing, err = orders.Update(ctx, processing)
 	require.NoError(t, err)
-	assert.Zero(t, count(t, "outbox"))
+	assert.Empty(t, queued(t, outbox.KindReleaseReservation))
 
 	stale := created
 	require.NoError(t, stale.ChangeStatus(order.StatusCancelled, time.Now().UTC()))
 	_, err = orders.Update(ctx, stale)
 	require.ErrorIs(t, err, order.ErrConcurrentUpdate)
-	assert.Zero(t, count(t, "outbox"), "a rejected update must not queue a release")
+	assert.Empty(t, queued(t, outbox.KindReleaseReservation), "a rejected update must not queue a release")
+	assert.Len(t, queued(t, outbox.KindOrderEvent), 2, "a rejected update must not store an event")
 
 	require.NoError(t, processing.ChangeStatus(order.StatusCancelled, time.Now().UTC()))
 	_, err = orders.Update(ctx, processing)
 	require.NoError(t, err)
-
-	release, found, err := messages.Claim(ctx)
-	require.NoError(t, err)
-	require.True(t, found)
-	assert.Equal(t, outbox.KindReleaseReservation, release.Kind)
-	assert.Equal(t, reserved.ReservationID, release.Key)
+	assert.Equal(t, []string{reserved.ReservationID}, queued(t, outbox.KindReleaseReservation))
 
 	t.Run("order without a reservation queues nothing", func(t *testing.T) {
 		plain, err := orders.Create(ctx, newOrder(t))
@@ -214,8 +218,101 @@ func TestOutbox_CancelledOrderQueuesItsRelease(t *testing.T) {
 		_, err = orders.Update(ctx, plain)
 
 		require.NoError(t, err)
-		assert.Equal(t, 1, count(t, "outbox"))
+		assert.Len(t, queued(t, outbox.KindReleaseReservation), 1)
 	})
+}
+
+func TestOutbox_OrderEvents(t *testing.T) {
+	orders, messages := newOutbox(t)
+	ctx := context.Background()
+	decode := func(message outbox.Message) order.Event {
+		var event order.Event
+		require.NoError(t, json.Unmarshal(message.Payload, &event))
+		return event
+	}
+
+	created, err := orders.Create(ctx, newOrder(t))
+	require.NoError(t, err)
+	other, err := orders.Create(ctx, newOrder(t))
+	require.NoError(t, err)
+	changed := created
+	require.NoError(t, changed.ChangeStatus(order.StatusProcessing, time.Now().UTC().Truncate(time.Microsecond)))
+	changed, err = orders.Update(ctx, changed)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"1", "2", "1"}, queued(t, outbox.KindOrderEvent))
+
+	first, found, err := messages.Claim(ctx)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, outbox.KindOrderEvent, first.Kind)
+	assert.Equal(t, "1", first.Key)
+	assert.Equal(t, created.LastEvent(), decode(first))
+
+	second, found, err := messages.Claim(ctx)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, other.LastEvent(), decode(second), "events of another order must not wait")
+
+	_, found, err = messages.Claim(ctx)
+	require.NoError(t, err)
+	assert.False(t, found, "the next event of an order must wait until the previous one is delivered")
+
+	require.NoError(t, messages.Delete(ctx, first.ID))
+	third, found, err := messages.Claim(ctx)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, changed.LastEvent(), decode(third))
+	assert.Equal(t, order.EventStatusChanged, decode(third).Type)
+	assert.Equal(t, 2, decode(third).Version)
+}
+
+func TestOutbox_ConcurrentWorkersKeepTheOrderOfEvents(t *testing.T) {
+	orders, messages := newOutbox(t)
+	ctx := context.Background()
+
+	const total, workers = 10, 4
+	for range total {
+		created, err := orders.Create(ctx, newOrder(t))
+		require.NoError(t, err)
+		for _, next := range []order.Status{order.StatusProcessing, order.StatusCompleted} {
+			require.NoError(t, created.ChangeStatus(next, time.Now().UTC()))
+			created, err = orders.Update(ctx, created)
+			require.NoError(t, err)
+		}
+	}
+
+	var mu sync.Mutex
+	versions := map[int64][]int{}
+	var delivered atomic.Int32
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for delivered.Load() < total*3 {
+				message, found, err := messages.Claim(ctx)
+				if !assert.NoError(t, err) {
+					return
+				}
+				if !found {
+					continue
+				}
+				var event order.Event
+				assert.NoError(t, json.Unmarshal(message.Payload, &event))
+				mu.Lock()
+				versions[event.OrderID] = append(versions[event.OrderID], event.Version)
+				mu.Unlock()
+				assert.NoError(t, messages.Delete(ctx, message.ID))
+				delivered.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+
+	require.Len(t, versions, total)
+	for id, seen := range versions {
+		assert.Equal(t, []int{1, 2, 3}, seen, "events of order %d", id)
+	}
 }
 
 func TestOutbox_ConcurrentWorkersClaimEveryMessageOnce(t *testing.T) {
@@ -271,9 +368,9 @@ func TestOutbox_OrderAndReleaseNeverBothHappen(t *testing.T) {
 		}()
 		go func() {
 			defer wg.Done()
-			_, found, err := messages.Claim(ctx)
+			message, found, err := messages.Claim(ctx)
 			assert.NoError(t, err)
-			released = found
+			released = found && message.Kind == outbox.KindReleaseReservation
 		}()
 		wg.Wait()
 

@@ -3,11 +3,15 @@ DATABASE_URL ?= $(POSTGRES)/orders?sslmode=disable
 TEST_DATABASE_URL ?= $(POSTGRES)/orders_test?sslmode=disable
 TEST_CATALOG_DATABASE_URL ?= $(POSTGRES)/catalog_test?sslmode=disable
 TEST_CART_DATABASE_URL ?= $(POSTGRES)/cart_test?sslmode=disable
+TEST_KAFKA_BROKERS ?= localhost:9092
 
 export DATABASE_URL
 export TEST_DATABASE_URL
 export TEST_CATALOG_DATABASE_URL
 export TEST_CART_DATABASE_URL
+export TEST_KAFKA_BROKERS
+
+INTEGRATION = ./internal/repository/postgres/... ./internal/broker/...
 
 BUF = go run github.com/bufbuild/buf/cmd/buf@v1.75.0
 
@@ -20,7 +24,7 @@ down:
 	docker compose down
 
 db-up:
-	docker compose up -d --wait postgres
+	docker compose up -d --wait postgres kafka
 
 run:
 	go run ./cmd/api
@@ -32,7 +36,7 @@ test:
 	go test ./...
 
 test-integration:
-	go test -tags=integration -count=1 ./internal/repository/postgres/...
+	go test -tags=integration -count=1 $(INTEGRATION)
 
 race:
 	go test -race ./...

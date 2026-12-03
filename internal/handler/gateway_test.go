@@ -81,6 +81,9 @@ func newGateway(t *testing.T) http.Handler {
 		outbox.KindReleaseReservation: func(ctx context.Context, message outbox.Message) error {
 			return catalogClient.Release(ctx, message.Key)
 		},
+		outbox.KindOrderEvent: func(context.Context, outbox.Message) error {
+			return nil
+		},
 	}, 5*time.Millisecond, logger)
 	ctx, stop := context.WithCancel(context.Background())
 	stopped := make(chan struct{})

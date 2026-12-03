@@ -27,8 +27,13 @@ func (r *OutboxRepository) Claim(ctx context.Context) (outbox.Message, bool, err
 		     available_at = now() + interval '5 seconds' * 2 ^ LEAST(attempts, 6)
 		 WHERE id = (
 		     SELECT id
-		     FROM outbox
+		     FROM outbox AS next
 		     WHERE available_at <= now()
+		       AND NOT EXISTS (
+		           SELECT 1
+		           FROM outbox AS earlier
+		           WHERE earlier.kind = next.kind AND earlier.key = next.key AND earlier.id < next.id
+		       )
 		     ORDER BY id
 		     LIMIT 1
 		     FOR UPDATE SKIP LOCKED

@@ -14,6 +14,9 @@ import (
 // reservation now lives as long as the order. When that release has already
 // started, the order is not stored and Create returns ErrReservationExpired.
 //
+// Create and Update store the event about the change in the same transaction
+// as the change itself, so an event exists exactly when the change does.
+//
 // List returns orders in creation order without their status history.
 //
 // Update stores the current status and the last history record. It succeeds

@@ -2,6 +2,7 @@ package memory_test
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +16,21 @@ import (
 )
 
 const reservationID = "0193b0a6-7c1e-7000-8000-000000000001"
+
+func drain(t *testing.T, repository *memory.OrderRepository) map[string][]outbox.Message {
+	t.Helper()
+
+	messages := map[string][]outbox.Message{}
+	for {
+		message, found, err := repository.Claim(context.Background())
+		require.NoError(t, err)
+		if !found {
+			return messages
+		}
+		messages[message.Kind] = append(messages[message.Kind], message)
+		require.NoError(t, repository.Delete(context.Background(), message.ID))
+	}
+}
 
 func TestOrderRepository_OrderTakesOverScheduledRelease(t *testing.T) {
 	t.Parallel()
@@ -32,9 +48,7 @@ func TestOrderRepository_OrderTakesOverScheduledRelease(t *testing.T) {
 		_, err := repository.Create(ctx, reserved)
 		require.NoError(t, err)
 
-		_, found, err := repository.Claim(ctx)
-		require.NoError(t, err)
-		assert.False(t, found)
+		assert.Empty(t, drain(t, repository)[outbox.KindReleaseReservation])
 	})
 
 	t.Run("order is rejected when the release has started", func(t *testing.T) {
@@ -120,11 +134,56 @@ func TestOrderRepository_Outbox(t *testing.T) {
 		_, err = repository.Update(ctx, created)
 		require.NoError(t, err)
 
-		release, found, err := repository.Claim(ctx)
-		require.NoError(t, err)
-		require.True(t, found)
-		assert.Equal(t, reservationID, release.Key)
+		releases := drain(t, repository)[outbox.KindReleaseReservation]
+		require.Len(t, releases, 1)
+		assert.Equal(t, reservationID, releases[0].Key)
 	})
+}
+
+func TestOrderRepository_OrderEvents(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	repository := memory.NewOrderRepository()
+	created, err := repository.Create(ctx, newOrder(t))
+	require.NoError(t, err)
+	other, err := repository.Create(ctx, newOrder(t))
+	require.NoError(t, err)
+	require.NoError(t, created.ChangeStatus(order.StatusProcessing, time.Now().UTC()))
+	_, err = repository.Update(ctx, created)
+	require.NoError(t, err)
+
+	decode := func(message outbox.Message) order.Event {
+		var event order.Event
+		require.NoError(t, json.Unmarshal(message.Payload, &event))
+		return event
+	}
+
+	first, found, err := repository.Claim(ctx)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, outbox.KindOrderEvent, first.Kind)
+	assert.Equal(t, "1", first.Key)
+	assert.Equal(t, order.EventCreated, decode(first).Type)
+
+	second, found, err := repository.Claim(ctx)
+	require.NoError(t, err)
+	require.True(t, found)
+	assert.Equal(t, other.ID, decode(second).OrderID, "the next event of order 1 must wait for the first one")
+
+	_, found, err = repository.Claim(ctx)
+	require.NoError(t, err)
+	assert.False(t, found)
+
+	require.NoError(t, repository.Delete(ctx, first.ID))
+	third, found, err := repository.Claim(ctx)
+	require.NoError(t, err)
+	require.True(t, found)
+	changed := decode(third)
+	assert.Equal(t, order.EventStatusChanged, changed.Type)
+	assert.Equal(t, created.ID, changed.OrderID)
+	assert.Equal(t, order.StatusProcessing, changed.Status)
+	assert.Equal(t, 2, changed.Version)
 }
 
 func newOrder(t *testing.T) order.Order {

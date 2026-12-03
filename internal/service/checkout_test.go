@@ -60,6 +60,21 @@ func (s *fakeStock) Reserve(_ context.Context, reservationID string, items []ord
 	return priced, nil
 }
 
+func drain(t *testing.T, repository *memory.OrderRepository) map[string][]string {
+	t.Helper()
+
+	keys := map[string][]string{}
+	for {
+		message, found, err := repository.Claim(context.Background())
+		require.NoError(t, err)
+		if !found {
+			return keys
+		}
+		keys[message.Kind] = append(keys[message.Kind], message.Key)
+		require.NoError(t, repository.Delete(context.Background(), message.ID))
+	}
+}
+
 func newCheckout(repository order.Repository, cart *fakeCart, stock *fakeStock) *service.OrderService {
 	return service.NewOrderService(repository, &service.Checkout{
 		Cart:           cart,
@@ -226,7 +241,7 @@ func TestOrderService_CancelSchedulesRelease(t *testing.T) {
 		next        order.Status
 		wantRelease bool
 	}{
-		{name: "cancelled order gives the stock back", next: order.StatusCancelled, wantRelease: true},
+		{name: "cancelled order queues the release of its reservation", next: order.StatusCancelled, wantRelease: true},
 		{name: "processing keeps the stock", next: order.StatusProcessing},
 	}
 
@@ -242,12 +257,12 @@ func TestOrderService_CancelSchedulesRelease(t *testing.T) {
 			_, err = svc.UpdateStatus(context.Background(), operator, created.ID, tt.next)
 			require.NoError(t, err)
 
-			release, found, err := repository.Claim(context.Background())
-			require.NoError(t, err)
-			require.Equal(t, tt.wantRelease, found)
+			queued := drain(t, repository)
+			assert.Equal(t, []string{"1", "1"}, queued[outbox.KindOrderEvent])
 			if tt.wantRelease {
-				assert.Equal(t, outbox.KindReleaseReservation, release.Kind)
-				assert.Equal(t, created.ReservationID, release.Key)
+				assert.Equal(t, []string{created.ReservationID}, queued[outbox.KindReleaseReservation])
+			} else {
+				assert.Empty(t, queued[outbox.KindReleaseReservation])
 			}
 		})
 	}
@@ -262,8 +277,6 @@ func TestOrderService_CancelSchedulesRelease(t *testing.T) {
 		_, err := svc.UpdateStatus(context.Background(), operator, created.ID, order.StatusCancelled)
 		require.NoError(t, err)
 
-		_, found, err := repository.Claim(context.Background())
-		require.NoError(t, err)
-		assert.False(t, found)
+		assert.Empty(t, drain(t, repository)[outbox.KindReleaseReservation])
 	})
 }

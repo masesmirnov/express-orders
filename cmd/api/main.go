@@ -12,6 +12,7 @@ import (
 
 	_ "github.com/masesmirnov/express-orders/docs"
 	"github.com/masesmirnov/express-orders/internal/auth"
+	"github.com/masesmirnov/express-orders/internal/broker"
 	"github.com/masesmirnov/express-orders/internal/config"
 	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/handler"
@@ -104,6 +105,20 @@ func run() error {
 		}
 		deliveries[outbox.KindReleaseReservation] = func(ctx context.Context, message outbox.Message) error {
 			return stock.Release(ctx, message.Key)
+		}
+	}
+
+	if len(cfg.KafkaBrokers) > 0 {
+		publisher, err := broker.NewPublisher(cfg.KafkaBrokers, cfg.KafkaTopic)
+		if err != nil {
+			return err
+		}
+		defer publisher.Close()
+		deliveries[outbox.KindOrderEvent] = publisher.Publish
+	} else {
+		deliveries[outbox.KindOrderEvent] = func(ctx context.Context, message outbox.Message) error {
+			logger.InfoContext(ctx, "order event, no broker is configured", slog.String("event", string(message.Payload)))
+			return nil
 		}
 	}
 
