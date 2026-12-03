@@ -306,7 +306,7 @@ func (h *gatewayHandler) clearCart(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *gatewayHandler) writeCart(w http.ResponseWriter, r *http.Request, items []order.StockItem) {
+func (h *gatewayHandler) writeCart(w http.ResponseWriter, r *http.Request, items []order.CartItem) {
 	ids := make([]int64, 0, len(items))
 	for _, item := range items {
 		ids = append(ids, item.ProductID)

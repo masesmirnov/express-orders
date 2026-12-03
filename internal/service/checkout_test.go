@@ -2,9 +2,11 @@ package service_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
@@ -18,22 +20,37 @@ import (
 )
 
 type fakeCart struct {
-	items    []order.StockItem
-	itemsErr error
-	clearErr error
-	cleared  bool
+	items     []order.CartItem
+	itemsErr  error
+	removeErr error
 }
 
-func (c *fakeCart) Items(context.Context, int64) ([]order.StockItem, error) {
-	return c.items, c.itemsErr
+func (c *fakeCart) Items(context.Context, int64) ([]order.CartItem, error) {
+	return slices.Clone(c.items), c.itemsErr
 }
 
-func (c *fakeCart) Clear(context.Context, int64) error {
-	if c.clearErr != nil {
-		return c.clearErr
+func (c *fakeCart) Remove(_ context.Context, _ int64, bought []order.CartItem) error {
+	if c.removeErr != nil {
+		return c.removeErr
 	}
-	c.cleared = true
+	left := make([]order.CartItem, 0, len(c.items))
+	for _, item := range c.items {
+		if !slices.ContainsFunc(bought, item.SameRow) {
+			left = append(left, item)
+		}
+	}
+	c.items = left
 	return nil
+}
+
+var cartOpened = time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+
+func cartRow(productID int64, quantity, changedAfterMinutes int) order.CartItem {
+	return order.CartItem{
+		ProductID: productID,
+		Quantity:  quantity,
+		UpdatedAt: cartOpened.Add(time.Duration(changedAfterMinutes) * time.Minute),
+	}
 }
 
 type fakeStock struct {
@@ -95,7 +112,8 @@ func newCheckout(repository order.Repository, cart *fakeCart, stock *fakeStock) 
 func TestOrderService_Checkout(t *testing.T) {
 	t.Parallel()
 
-	inCart := []order.StockItem{{ProductID: 1, Quantity: 2}, {ProductID: 4, Quantity: 1}}
+	inCart := []order.CartItem{cartRow(1, 2, 0), cartRow(4, 1, 1)}
+	wanted := []order.StockItem{{ProductID: 1, Quantity: 2}, {ProductID: 4, Quantity: 1}}
 
 	t.Run("creates an order from the cart", func(t *testing.T) {
 		t.Parallel()
@@ -111,11 +129,12 @@ func TestOrderService_Checkout(t *testing.T) {
 		assert.Equal(t, order.StatusNew, created.Status)
 		require.Len(t, created.Items, 2)
 		assert.Equal(t, int64(1), created.Items[0].ProductID)
-		assert.Equal(t, inCart, stock.reserved)
+		assert.Equal(t, wanted, stock.reserved)
 		assert.Equal(t, []string{created.ReservationID}, stock.reservations)
 		assert.Equal(t, []string{created.ReservationID}, repository.scheduled)
 		assert.Nil(t, repository.dropped)
-		assert.True(t, cart.cleared)
+		assert.Empty(t, cart.items)
+		assert.Equal(t, inCart, repository.bought)
 	})
 
 	failures := []struct {
@@ -183,22 +202,25 @@ func TestOrderService_Checkout(t *testing.T) {
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Len(t, tt.repository.scheduled, tt.wantScheduled)
 			assert.Len(t, tt.repository.dropped, tt.wantDropped)
-			assert.False(t, tt.cart.cleared)
+			assert.Empty(t, tt.repository.bought)
 			assert.Empty(t, tt.repository.orders)
 		})
 	}
 
-	t.Run("order stays when the cart is not cleared", func(t *testing.T) {
+	t.Run("order stays when the cart cannot be cleaned, the removal waits", func(t *testing.T) {
 		t.Parallel()
 
 		repository := &fakeRepository{}
-		svc := newCheckout(repository, &fakeCart{items: inCart, clearErr: errors.New("cart is down")}, &fakeStock{})
+		cart := &fakeCart{items: inCart, removeErr: errors.New("cart is down")}
+		svc := newCheckout(repository, cart, &fakeStock{})
 
 		created, err := svc.Checkout(context.Background(), customer, "")
 
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), created.ID)
 		assert.Nil(t, repository.dropped)
+		assert.Equal(t, inCart, repository.bought)
+		assert.Equal(t, inCart, cart.items)
 	})
 
 	t.Run("unavailable without catalog and cart", func(t *testing.T) {
@@ -216,7 +238,7 @@ func TestOrderService_Checkout_ReservationExpiresBeforeTheOrderIsSaved(t *testin
 	t.Parallel()
 
 	repository := memory.NewOrderRepository()
-	cart := &fakeCart{items: []order.StockItem{{ProductID: 1, Quantity: 2}}}
+	cart := &fakeCart{items: []order.CartItem{cartRow(1, 2, 0)}}
 	stock := &fakeStock{onReserve: func() {
 		require.Eventually(t, func() bool {
 			_, started, err := claimOne(context.Background(), repository)
@@ -233,16 +255,103 @@ func TestOrderService_Checkout_ReservationExpiresBeforeTheOrderIsSaved(t *testin
 	_, err := svc.Checkout(context.Background(), customer, "")
 
 	require.ErrorIs(t, err, order.ErrReservationExpired)
-	assert.False(t, cart.cleared)
+	assert.Len(t, cart.items, 1)
 	orders, err := repository.List(context.Background(), order.ListFilter{Limit: 10})
 	require.NoError(t, err)
 	assert.Empty(t, orders)
 }
 
+func TestOrderService_Checkout_BoughtItemsAreNotSoldTwice(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		afterOrder func(cart *fakeCart)
+		wantErr    error
+		wantOrders int
+		wantBought []order.StockItem
+	}{
+		{
+			name:       "the same cart again gives no second order",
+			afterOrder: func(*fakeCart) {},
+			wantErr:    order.ErrEmptyCart,
+			wantOrders: 1,
+		},
+		{
+			name: "what the customer added after the order is bought",
+			afterOrder: func(cart *fakeCart) {
+				cart.items = append(cart.items, cartRow(9, 1, 5))
+			},
+			wantOrders: 2,
+			wantBought: []order.StockItem{{ProductID: 9, Quantity: 1}},
+		},
+		{
+			name: "a product whose quantity the customer changed is bought again",
+			afterOrder: func(cart *fakeCart) {
+				cart.items[0] = cartRow(1, 5, 5)
+			},
+			wantOrders: 2,
+			wantBought: []order.StockItem{{ProductID: 1, Quantity: 5}},
+		},
+		{
+			name: "the same product in the same quantity put again is bought again",
+			afterOrder: func(cart *fakeCart) {
+				cart.items[0] = cartRow(1, 2, 5)
+			},
+			wantOrders: 2,
+			wantBought: []order.StockItem{{ProductID: 1, Quantity: 2}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			repository := memory.NewOrderRepository()
+			cart := &fakeCart{items: []order.CartItem{cartRow(1, 2, 0), cartRow(4, 1, 1)}, removeErr: errors.New("cart is down")}
+			stock := &fakeStock{}
+			svc := newCheckout(repository, cart, stock)
+			_, err := svc.Checkout(context.Background(), customer, "first")
+			require.NoError(t, err)
+			require.Len(t, cart.items, 2)
+			cart.removeErr = nil
+			tt.afterOrder(cart)
+
+			_, err = svc.Checkout(context.Background(), customer, "second")
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, tt.wantBought, stock.reserved)
+			}
+			orders, err := repository.List(context.Background(), order.ListFilter{Limit: 10})
+			require.NoError(t, err)
+			assert.Len(t, orders, tt.wantOrders)
+		})
+	}
+}
+
+func TestCheckout_RemoveFromCart(t *testing.T) {
+	t.Parallel()
+
+	inCart := []order.CartItem{cartRow(1, 2, 0), cartRow(4, 1, 1)}
+	cart := &fakeCart{items: inCart}
+	checkout := &service.Checkout{Cart: cart}
+	stored, err := json.Marshal(order.CartRemoval{CustomerID: customer.UserID, Items: inCart[:1]})
+	require.NoError(t, err)
+
+	require.NoError(t, checkout.RemoveFromCart(context.Background(), stored))
+	require.NoError(t, checkout.RemoveFromCart(context.Background(), stored))
+
+	assert.Equal(t, inCart[1:], cart.items)
+	require.Error(t, checkout.RemoveFromCart(context.Background(), []byte("{")))
+}
+
 func TestOrderService_CancelSchedulesRelease(t *testing.T) {
 	t.Parallel()
 
-	inCart := []order.StockItem{{ProductID: 1, Quantity: 2}}
+	inCart := []order.CartItem{cartRow(1, 2, 0)}
 
 	tests := []struct {
 		name        string

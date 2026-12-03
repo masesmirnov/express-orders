@@ -3,6 +3,8 @@ package grpcserver
 import (
 	"context"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/masesmirnov/express-orders/internal/cart"
 	cartv1 "github.com/masesmirnov/express-orders/internal/gen/cart/v1"
 )
@@ -41,10 +43,29 @@ func (s *CartServer) Clear(ctx context.Context, request *cartv1.ClearRequest) (*
 	return &cartv1.ClearResponse{}, nil
 }
 
+func (s *CartServer) RemoveItems(ctx context.Context, request *cartv1.RemoveItemsRequest) (*cartv1.RemoveItemsResponse, error) {
+	items := make([]cart.Item, 0, len(request.GetItems()))
+	for _, item := range request.GetItems() {
+		items = append(items, cart.Item{
+			ProductID: item.GetProductId(),
+			Quantity:  item.GetQuantity(),
+			UpdatedAt: item.GetUpdatedAt().AsTime(),
+		})
+	}
+	if err := s.service.RemoveItems(ctx, request.GetUserId(), items); err != nil {
+		return nil, err
+	}
+	return &cartv1.RemoveItemsResponse{}, nil
+}
+
 func cartItemsToProto(items []cart.Item) []*cartv1.CartItem {
 	converted := make([]*cartv1.CartItem, 0, len(items))
 	for _, item := range items {
-		converted = append(converted, &cartv1.CartItem{ProductId: item.ProductID, Quantity: item.Quantity})
+		converted = append(converted, &cartv1.CartItem{
+			ProductId: item.ProductID,
+			Quantity:  item.Quantity,
+			UpdatedAt: timestamppb.New(item.UpdatedAt),
+		})
 	}
 	return converted
 }

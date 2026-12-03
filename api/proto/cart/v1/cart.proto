@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package cart.v1;
 
+import "google/protobuf/timestamp.proto";
+
 option go_package = "github.com/masesmirnov/express-orders/internal/gen/cart/v1;cartv1";
 
 // CartService keeps one cart per user.
@@ -12,11 +14,17 @@ service CartService {
   rpc SetItem(SetItemRequest) returns (SetItemResponse);
   // Clear removes all items from the cart.
   rpc Clear(ClearRequest) returns (ClearResponse);
+  // RemoveItems removes the listed items unless they were changed after
+  // updated_at. An item the user has changed or put again stays.
+  rpc RemoveItems(RemoveItemsRequest) returns (RemoveItemsResponse);
 }
 
 message CartItem {
   int64 product_id = 1;
   int32 quantity = 2;
+  // When the item was last changed. Tells this item apart from the same
+  // product put into the cart again later.
+  google.protobuf.Timestamp updated_at = 3;
 }
 
 message GetCartRequest {
@@ -42,3 +50,10 @@ message ClearRequest {
 }
 
 message ClearResponse {}
+
+message RemoveItemsRequest {
+  int64 user_id = 1;
+  repeated CartItem items = 2;
+}
+
+message RemoveItemsResponse {}

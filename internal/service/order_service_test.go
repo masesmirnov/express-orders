@@ -35,6 +35,14 @@ type fakeRepository struct {
 	scheduleErr error
 	scheduled   []string
 	dropped     []string
+	bought      []order.CartItem
+}
+
+func (r *fakeRepository) BoughtCartItems(context.Context, int64) ([]order.CartItem, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return slices.Clone(r.bought), nil
 }
 
 func (r *fakeRepository) ScheduleRelease(_ context.Context, reservationID string, _ time.Duration) error {
@@ -68,6 +76,7 @@ func (r *fakeRepository) Create(_ context.Context, value order.Order) (order.Ord
 	}
 	value.ID = int64(len(r.orders) + 1)
 	r.orders = append(r.orders, value)
+	r.bought = append(r.bought, value.FromCart...)
 	return value, nil
 }
 

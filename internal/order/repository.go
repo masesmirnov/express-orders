@@ -11,8 +11,10 @@ import (
 // returns it with the assigned ID. When the customer already has an order
 // with the same non-empty idempotency key it returns ErrDuplicateRequest.
 // An order with a reservation takes over the release scheduled for it: the
-// reservation now lives as long as the order. When that release has already
-// started, the order is not stored and Create returns ErrReservationExpired.
+// reservation now lives as long as the order, and the scheduled message
+// becomes the removal of the order's cart rows that keeps its due time. When
+// that release has already started, the order is not stored and Create
+// returns ErrReservationExpired.
 //
 // Create and Update store the event about the change in the same transaction
 // as the change itself, so an event exists exactly when the change does.
@@ -29,6 +31,10 @@ import (
 // ScheduleRelease remembers that the reservation must go back to stock after
 // the given pause unless an order takes it. DropRelease forgets a release
 // that has not started yet.
+//
+// BoughtCartItems returns the cart rows the customer's orders were made from
+// while their removal from the cart is still stored. Such a row must not get
+// into another order.
 type Repository interface {
 	Create(ctx context.Context, value Order) (Order, error)
 	GetByID(ctx context.Context, id int64) (Order, error)
@@ -37,4 +43,5 @@ type Repository interface {
 	Update(ctx context.Context, value Order) (Order, error)
 	ScheduleRelease(ctx context.Context, reservationID string, after time.Duration) error
 	DropRelease(ctx context.Context, reservationID string) error
+	BoughtCartItems(ctx context.Context, customerID int64) ([]CartItem, error)
 }

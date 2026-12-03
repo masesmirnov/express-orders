@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 )
 
 const MaxQuantity = 99
@@ -13,14 +14,18 @@ var ErrInvalidItem = errors.New("invalid cart item")
 type Item struct {
 	ProductID int64
 	Quantity  int32
+	UpdatedAt time.Time
 }
 
 // Repository stores carts. Get returns items ordered by product id,
-// Set inserts the item or replaces its quantity.
+// Set inserts the item or replaces its quantity and stamps the change.
+// RemoveItems removes only the items that were not changed after their
+// UpdatedAt.
 type Repository interface {
 	Get(ctx context.Context, userID int64) ([]Item, error)
 	Set(ctx context.Context, userID int64, item Item) error
 	Remove(ctx context.Context, userID, productID int64) error
+	RemoveItems(ctx context.Context, userID int64, items []Item) error
 	Clear(ctx context.Context, userID int64) error
 }
 
@@ -65,6 +70,16 @@ func (s *Service) SetItem(ctx context.Context, userID int64, item Item) ([]Item,
 		return nil, fmt.Errorf("change cart: %w", err)
 	}
 	return s.Get(ctx, userID)
+}
+
+func (s *Service) RemoveItems(ctx context.Context, userID int64, items []Item) error {
+	if userID <= 0 {
+		return fmt.Errorf("%w: user id must be positive", ErrInvalidItem)
+	}
+	if err := s.repository.RemoveItems(ctx, userID, items); err != nil {
+		return fmt.Errorf("remove cart items: %w", err)
+	}
+	return nil
 }
 
 func (s *Service) Clear(ctx context.Context, userID int64) error {

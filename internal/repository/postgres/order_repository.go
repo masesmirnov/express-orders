@@ -37,10 +37,16 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	if value.ReservationID != "" {
+		bought, err := json.Marshal(value.CartRemoval())
+		if err != nil {
+			return order.Order{}, fmt.Errorf("encode cart removal: %w", err)
+		}
 		tag, err := tx.Exec(ctx,
-			`DELETE FROM outbox
+			`UPDATE outbox
+			 SET kind = $3, key = $4, payload = $5
 			 WHERE kind = $1 AND key = $2 AND attempts = 0`,
 			outbox.KindReleaseReservation, value.ReservationID,
+			outbox.KindRemoveFromCart, strconv.FormatInt(value.CustomerID, 10), bought,
 		)
 		if err != nil {
 			return order.Order{}, fmt.Errorf("take over scheduled release: %w", err)
@@ -290,6 +296,28 @@ func (r *OrderRepository) DropRelease(ctx context.Context, reservationID string)
 		return fmt.Errorf("delete scheduled release: %w", err)
 	}
 	return nil
+}
+
+func (r *OrderRepository) BoughtCartItems(ctx context.Context, customerID int64) ([]order.CartItem, error) {
+	rows, err := r.pool.Query(ctx,
+		`SELECT payload
+		 FROM outbox
+		 WHERE kind = $1 AND key = $2`,
+		outbox.KindRemoveFromCart, strconv.FormatInt(customerID, 10),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("select cart removals: %w", err)
+	}
+	removals, err := pgx.CollectRows(rows, pgx.RowTo[order.CartRemoval])
+	if err != nil {
+		return nil, fmt.Errorf("select cart removals: %w", err)
+	}
+
+	var bought []order.CartItem
+	for _, removal := range removals {
+		bought = append(bought, removal.Items...)
+	}
+	return bought, nil
 }
 
 func (r *OrderRepository) items(ctx context.Context, orderIDs []int64) (map[int64][]order.Item, error) {

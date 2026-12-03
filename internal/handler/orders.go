@@ -50,7 +50,7 @@ func (h *ordersHandler) createOrder(w http.ResponseWriter, r *http.Request) {
 // checkoutOrder godoc
 //
 //	@Summary		Оформить заказ из корзины
-//	@Description	Берёт корзину покупателя, резервирует товары в каталоге, создаёт заказ с названиями и ценами на момент резерва и очищает корзину.
+//	@Description	Берёт корзину покупателя, резервирует товары в каталоге, создаёт заказ с названиями и ценами на момент резерва и убирает купленное из корзины.
 //	@Tags			orders
 //	@Produce		json
 //	@Security		BearerAuth

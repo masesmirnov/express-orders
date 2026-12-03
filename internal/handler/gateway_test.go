@@ -81,9 +81,18 @@ func newGateway(t *testing.T) http.Handler {
 	catalogClient, cartClient := grpcclient.NewCatalog(connection), grpcclient.NewCart(connection)
 
 	repository := memory.NewOrderRepository()
+	checkout := &service.Checkout{
+		Cart:           cartClient,
+		Stock:          catalogClient,
+		ReservationTTL: time.Minute,
+		Logger:         logger,
+	}
 	worker := outbox.NewWorker(repository, map[string]outbox.Handler{
 		outbox.KindReleaseReservation: func(ctx context.Context, message outbox.Message) error {
 			return catalogClient.Release(ctx, message.Key)
+		},
+		outbox.KindRemoveFromCart: func(ctx context.Context, message outbox.Message) error {
+			return checkout.RemoveFromCart(ctx, message.Payload)
 		},
 		outbox.KindOrderEvent: func(context.Context, outbox.Message) error {
 			return nil
@@ -101,12 +110,7 @@ func newGateway(t *testing.T) http.Handler {
 	})
 
 	orders := httptest.NewServer(handler.NewRouter(handler.Dependencies{
-		Orders: service.NewOrderService(repository, &service.Checkout{
-			Cart:           cartClient,
-			Stock:          catalogClient,
-			ReservationTTL: time.Minute,
-			Logger:         logger,
-		}),
+		Orders:         service.NewOrderService(repository, checkout),
 		Auth:           auth.NewService(memory.NewUserRepository(), tokens),
 		Tokens:         tokens,
 		Storage:        storage{},

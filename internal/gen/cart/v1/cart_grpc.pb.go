@@ -19,9 +19,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	CartService_GetCart_FullMethodName = "/cart.v1.CartService/GetCart"
-	CartService_SetItem_FullMethodName = "/cart.v1.CartService/SetItem"
-	CartService_Clear_FullMethodName   = "/cart.v1.CartService/Clear"
+	CartService_GetCart_FullMethodName     = "/cart.v1.CartService/GetCart"
+	CartService_SetItem_FullMethodName     = "/cart.v1.CartService/SetItem"
+	CartService_Clear_FullMethodName       = "/cart.v1.CartService/Clear"
+	CartService_RemoveItems_FullMethodName = "/cart.v1.CartService/RemoveItems"
 )
 
 // CartServiceClient is the client API for CartService service.
@@ -36,6 +37,9 @@ type CartServiceClient interface {
 	SetItem(ctx context.Context, in *SetItemRequest, opts ...grpc.CallOption) (*SetItemResponse, error)
 	// Clear removes all items from the cart.
 	Clear(ctx context.Context, in *ClearRequest, opts ...grpc.CallOption) (*ClearResponse, error)
+	// RemoveItems removes the listed items unless they were changed after
+	// updated_at. An item the user has changed or put again stays.
+	RemoveItems(ctx context.Context, in *RemoveItemsRequest, opts ...grpc.CallOption) (*RemoveItemsResponse, error)
 }
 
 type cartServiceClient struct {
@@ -76,6 +80,16 @@ func (c *cartServiceClient) Clear(ctx context.Context, in *ClearRequest, opts ..
 	return out, nil
 }
 
+func (c *cartServiceClient) RemoveItems(ctx context.Context, in *RemoveItemsRequest, opts ...grpc.CallOption) (*RemoveItemsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveItemsResponse)
+	err := c.cc.Invoke(ctx, CartService_RemoveItems_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // CartServiceServer is the server API for CartService service.
 // All implementations must embed UnimplementedCartServiceServer
 // for forward compatibility.
@@ -88,6 +102,9 @@ type CartServiceServer interface {
 	SetItem(context.Context, *SetItemRequest) (*SetItemResponse, error)
 	// Clear removes all items from the cart.
 	Clear(context.Context, *ClearRequest) (*ClearResponse, error)
+	// RemoveItems removes the listed items unless they were changed after
+	// updated_at. An item the user has changed or put again stays.
+	RemoveItems(context.Context, *RemoveItemsRequest) (*RemoveItemsResponse, error)
 	mustEmbedUnimplementedCartServiceServer()
 }
 
@@ -106,6 +123,9 @@ func (UnimplementedCartServiceServer) SetItem(context.Context, *SetItemRequest) 
 }
 func (UnimplementedCartServiceServer) Clear(context.Context, *ClearRequest) (*ClearResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Clear not implemented")
+}
+func (UnimplementedCartServiceServer) RemoveItems(context.Context, *RemoveItemsRequest) (*RemoveItemsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveItems not implemented")
 }
 func (UnimplementedCartServiceServer) mustEmbedUnimplementedCartServiceServer() {}
 func (UnimplementedCartServiceServer) testEmbeddedByValue()                     {}
@@ -182,6 +202,24 @@ func _CartService_Clear_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _CartService_RemoveItems_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveItemsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(CartServiceServer).RemoveItems(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: CartService_RemoveItems_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(CartServiceServer).RemoveItems(ctx, req.(*RemoveItemsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // CartService_ServiceDesc is the grpc.ServiceDesc for CartService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -200,6 +238,10 @@ var CartService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Clear",
 			Handler:    _CartService_Clear_Handler,
+		},
+		{
+			MethodName: "RemoveItems",
+			Handler:    _CartService_RemoveItems_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

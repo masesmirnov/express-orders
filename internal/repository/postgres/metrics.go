@@ -65,6 +65,7 @@ func (c outboxCollector) Collect(metrics chan<- prometheus.Metric) {
 	}
 	queues := map[string]queue{
 		outbox.KindReleaseReservation: {},
+		outbox.KindRemoveFromCart:     {},
 		outbox.KindOrderEvent:         {},
 	}
 

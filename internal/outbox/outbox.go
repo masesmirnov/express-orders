@@ -4,6 +4,7 @@ import "context"
 
 const (
 	KindReleaseReservation = "release_reservation"
+	KindRemoveFromCart     = "remove_from_cart"
 	KindOrderEvent         = "order_event"
 )
 

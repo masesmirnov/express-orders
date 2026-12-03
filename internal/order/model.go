@@ -46,6 +46,25 @@ type StockItem struct {
 	Quantity  int
 }
 
+// CartItem is a row of the customer's cart. UpdatedAt tells the row apart
+// from the same product put into the cart again later.
+type CartItem struct {
+	ProductID int64     `json:"product_id"`
+	Quantity  int       `json:"quantity"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (i CartItem) SameRow(other CartItem) bool {
+	return i.ProductID == other.ProductID && i.UpdatedAt.Equal(other.UpdatedAt)
+}
+
+// CartRemoval names the cart rows that became an order and must leave the
+// cart.
+type CartRemoval struct {
+	CustomerID int64      `json:"customer_id"`
+	Items      []CartItem `json:"items"`
+}
+
 func (i Item) Validate() error {
 	if strings.TrimSpace(i.Name) == "" {
 		return fmt.Errorf("%w: item name is required", ErrInvalidOrder)
@@ -74,8 +93,14 @@ type Order struct {
 	History    []StatusChange `json:"-"`
 	Version    int            `json:"-"`
 
-	IdempotencyKey string `json:"-"`
-	ReservationID  string `json:"-"`
+	IdempotencyKey string     `json:"-"`
+	ReservationID  string     `json:"-"`
+	FromCart       []CartItem `json:"-"`
+}
+
+// CartRemoval names the cart rows the order was made from.
+func (o *Order) CartRemoval() CartRemoval {
+	return CartRemoval{CustomerID: o.CustomerID, Items: o.FromCart}
 }
 
 func New(customerID int64, items []Item, now time.Time) (Order, error) {

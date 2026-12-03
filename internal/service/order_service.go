@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,12 +14,17 @@ import (
 	"github.com/masesmirnov/express-orders/internal/order"
 )
 
-const statusUpdateAttempts = 3
+const (
+	statusUpdateAttempts = 3
+	cleanupTimeout       = 3 * time.Second
+)
 
-// Cart gives access to the customer's cart kept by the cart service.
+// Cart gives access to the customer's cart kept by the cart service. Remove
+// takes out only the rows that have not changed since they were read, so it
+// is safe to repeat.
 type Cart interface {
-	Items(ctx context.Context, userID int64) ([]order.StockItem, error)
-	Clear(ctx context.Context, userID int64) error
+	Items(ctx context.Context, userID int64) ([]order.CartItem, error)
+	Remove(ctx context.Context, userID int64, items []order.CartItem) error
 }
 
 // Stock reserves products in the catalog service. Reserve returns order items
@@ -35,6 +41,16 @@ type Checkout struct {
 	Stock          Stock
 	ReservationTTL time.Duration
 	Logger         *slog.Logger
+}
+
+// RemoveFromCart delivers a stored cart removal: it takes the rows an order
+// was made from out of the cart.
+func (c *Checkout) RemoveFromCart(ctx context.Context, payload []byte) error {
+	var removal order.CartRemoval
+	if err := json.Unmarshal(payload, &removal); err != nil {
+		return fmt.Errorf("decode cart removal: %w", err)
+	}
+	return c.Cart.Remove(ctx, removal.CustomerID, removal.Items)
 }
 
 type OrderService struct {
@@ -75,12 +91,26 @@ func (s *OrderService) Checkout(ctx context.Context, actor order.Actor, idempote
 		return found, err
 	}
 
-	wanted, err := s.checkout.Cart.Items(ctx, actor.UserID)
+	inCart, err := s.checkout.Cart.Items(ctx, actor.UserID)
 	if err != nil {
 		return order.Order{}, fmt.Errorf("get cart: %w", err)
 	}
-	if len(wanted) == 0 {
+	if len(inCart) == 0 {
 		return order.Order{}, order.ErrEmptyCart
+	}
+	bought, err := s.repository.BoughtCartItems(ctx, actor.UserID)
+	if err != nil {
+		return order.Order{}, fmt.Errorf("find bought cart items: %w", err)
+	}
+	fromCart := slices.DeleteFunc(inCart, func(item order.CartItem) bool {
+		return slices.ContainsFunc(bought, item.SameRow)
+	})
+	if len(fromCart) == 0 {
+		return order.Order{}, order.ErrEmptyCart
+	}
+	wanted := make([]order.StockItem, 0, len(fromCart))
+	for _, item := range fromCart {
+		wanted = append(wanted, order.StockItem{ProductID: item.ProductID, Quantity: item.Quantity})
 	}
 
 	generated, err := uuid.NewV7()
@@ -106,18 +136,14 @@ func (s *OrderService) Checkout(ctx context.Context, actor order.Actor, idempote
 	}
 	fresh.IdempotencyKey = idempotencyKey
 	fresh.ReservationID = reservationID
+	fresh.FromCart = fromCart
 
 	saved, created, err := s.save(ctx, fresh)
 	if err != nil || !created {
 		return saved, err
 	}
 
-	if err := s.checkout.Cart.Clear(ctx, actor.UserID); err != nil {
-		s.checkout.Logger.WarnContext(ctx, "cart was not cleared after checkout",
-			slog.Int64("order_id", saved.ID),
-			slog.String("error", err.Error()),
-		)
-	}
+	s.removeFromCart(ctx, saved)
 	return saved, nil
 }
 
@@ -225,12 +251,24 @@ func (s *OrderService) save(ctx context.Context, fresh order.Order) (saved order
 }
 
 func (s *OrderService) dropRelease(ctx context.Context, reservationID string) {
-	dropCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	dropCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 	defer cancel()
 
 	if err := s.repository.DropRelease(dropCtx, reservationID); err != nil {
 		s.checkout.Logger.WarnContext(ctx, "scheduled release was not dropped",
 			slog.String("reservation_id", reservationID),
+			slog.String("error", err.Error()),
+		)
+	}
+}
+
+func (s *OrderService) removeFromCart(ctx context.Context, saved order.Order) {
+	removeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+
+	if err := s.checkout.Cart.Remove(removeCtx, saved.CustomerID, saved.FromCart); err != nil {
+		s.checkout.Logger.WarnContext(ctx, "bought items are still in the cart and will be removed later",
+			slog.Int64("order_id", saved.ID),
 			slog.String("error", err.Error()),
 		)
 	}

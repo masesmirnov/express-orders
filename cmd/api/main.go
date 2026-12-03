@@ -120,8 +120,10 @@ func run() error {
 		deliveries[outbox.KindReleaseReservation] = func(ctx context.Context, message outbox.Message) error {
 			return stock.Release(ctx, message.Key)
 		}
+		deliveries[outbox.KindRemoveFromCart] = func(ctx context.Context, message outbox.Message) error {
+			return checkout.RemoveFromCart(ctx, message.Payload)
+		}
 	}
-
 	if len(cfg.KafkaBrokers) > 0 {
 		publisher, err := broker.NewPublisher(cfg.KafkaBrokers, cfg.KafkaTopic)
 		if err != nil {

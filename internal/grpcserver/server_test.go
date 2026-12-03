@@ -172,6 +172,21 @@ func TestCartServer(t *testing.T) {
 	_, err = client.SetItem(ctx, &cartv1.SetItemRequest{UserId: 7, ProductId: 1, Quantity: 100})
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 
+	read, err := client.SetItem(ctx, &cartv1.SetItemRequest{UserId: 7, ProductId: 3, Quantity: 1})
+	require.NoError(t, err)
+	require.Len(t, read.GetItems(), 2)
+	_, err = client.SetItem(ctx, &cartv1.SetItemRequest{UserId: 7, ProductId: 3, Quantity: 1})
+	require.NoError(t, err)
+	_, err = client.RemoveItems(ctx, &cartv1.RemoveItemsRequest{UserId: 7, Items: read.GetItems()})
+	require.NoError(t, err)
+	left, err := client.GetCart(ctx, &cartv1.GetCartRequest{UserId: 7})
+	require.NoError(t, err)
+	require.Len(t, left.GetItems(), 1)
+	assert.Equal(t, int64(3), left.GetItems()[0].GetProductId())
+
+	_, err = client.RemoveItems(ctx, &cartv1.RemoveItemsRequest{UserId: 0})
+	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+
 	_, err = client.Clear(ctx, &cartv1.ClearRequest{UserId: 7})
 	require.NoError(t, err)
 

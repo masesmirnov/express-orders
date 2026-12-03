@@ -3,6 +3,7 @@ package memory
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strconv"
 	"sync"
@@ -47,7 +48,13 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 		if scheduled < 0 {
 			return order.Order{}, order.ErrReservationExpired
 		}
-		r.messages = slices.Delete(r.messages, scheduled, scheduled+1)
+		bought, err := json.Marshal(value.CartRemoval())
+		if err != nil {
+			return order.Order{}, fmt.Errorf("encode cart removal: %w", err)
+		}
+		r.messages[scheduled].Kind = outbox.KindRemoveFromCart
+		r.messages[scheduled].Key = strconv.FormatInt(value.CustomerID, 10)
+		r.messages[scheduled].Payload = bought
 	}
 
 	value.ID = r.nextID
@@ -150,6 +157,24 @@ func (r *OrderRepository) DropRelease(_ context.Context, reservationID string) e
 		r.messages = slices.Delete(r.messages, scheduled, scheduled+1)
 	}
 	return nil
+}
+
+func (r *OrderRepository) BoughtCartItems(_ context.Context, customerID int64) ([]order.CartItem, error) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var bought []order.CartItem
+	for _, item := range r.messages {
+		if item.Kind != outbox.KindRemoveFromCart || item.Key != strconv.FormatInt(customerID, 10) {
+			continue
+		}
+		var removal order.CartRemoval
+		if err := json.Unmarshal(item.Payload, &removal); err != nil {
+			return nil, fmt.Errorf("decode cart removal: %w", err)
+		}
+		bought = append(bought, removal.Items...)
+	}
+	return bought, nil
 }
 
 func (r *OrderRepository) Claim(_ context.Context, limit int) ([]outbox.Message, error) {

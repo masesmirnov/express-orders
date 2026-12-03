@@ -96,7 +96,7 @@ func TestOrderService_Create_ConcurrentRetriesMakeOneOrder(t *testing.T) {
 func TestOrderService_Checkout_IdempotencyKey(t *testing.T) {
 	t.Parallel()
 
-	inCart := []order.StockItem{{ProductID: 1, Quantity: 2}}
+	inCart := []order.CartItem{cartRow(1, 2, 0)}
 
 	t.Run("repeat does not reserve stock again", func(t *testing.T) {
 		t.Parallel()
@@ -117,11 +117,13 @@ func TestOrderService_Checkout_IdempotencyKey(t *testing.T) {
 	t.Run("loser of a race returns the winner's order and leaves its stock to the scheduled release", func(t *testing.T) {
 		t.Parallel()
 
-		repository, stock := &fakeRepository{}, &fakeStock{}
-		svc := newCheckout(repository, &fakeCart{items: inCart}, stock)
+		repository, cart, stock := &fakeRepository{}, &fakeCart{items: inCart}, &fakeStock{}
+		svc := newCheckout(repository, cart, stock)
 		winner, err := svc.Checkout(context.Background(), customer, "pay-button")
 		require.NoError(t, err)
 		repository.hideKeyOnce = true
+		repository.bought = nil
+		cart.items = inCart
 
 		loser, err := svc.Checkout(context.Background(), customer, "pay-button")
 

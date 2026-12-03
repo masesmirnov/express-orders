@@ -9,6 +9,7 @@ package cartv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -22,9 +23,12 @@ const (
 )
 
 type CartItem struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ProductId     int64                  `protobuf:"varint,1,opt,name=product_id,json=productId,proto3" json:"product_id,omitempty"`
-	Quantity      int32                  `protobuf:"varint,2,opt,name=quantity,proto3" json:"quantity,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	ProductId int64                  `protobuf:"varint,1,opt,name=product_id,json=productId,proto3" json:"product_id,omitempty"`
+	Quantity  int32                  `protobuf:"varint,2,opt,name=quantity,proto3" json:"quantity,omitempty"`
+	// When the item was last changed. Tells this item apart from the same
+	// product put into the cart again later.
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -71,6 +75,13 @@ func (x *CartItem) GetQuantity() int32 {
 		return x.Quantity
 	}
 	return 0
+}
+
+func (x *CartItem) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
 }
 
 type GetCartRequest struct {
@@ -345,15 +356,105 @@ func (*ClearResponse) Descriptor() ([]byte, []int) {
 	return file_cart_v1_cart_proto_rawDescGZIP(), []int{6}
 }
 
+type RemoveItemsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UserId        int64                  `protobuf:"varint,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Items         []*CartItem            `protobuf:"bytes,2,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveItemsRequest) Reset() {
+	*x = RemoveItemsRequest{}
+	mi := &file_cart_v1_cart_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveItemsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveItemsRequest) ProtoMessage() {}
+
+func (x *RemoveItemsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cart_v1_cart_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveItemsRequest.ProtoReflect.Descriptor instead.
+func (*RemoveItemsRequest) Descriptor() ([]byte, []int) {
+	return file_cart_v1_cart_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *RemoveItemsRequest) GetUserId() int64 {
+	if x != nil {
+		return x.UserId
+	}
+	return 0
+}
+
+func (x *RemoveItemsRequest) GetItems() []*CartItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type RemoveItemsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveItemsResponse) Reset() {
+	*x = RemoveItemsResponse{}
+	mi := &file_cart_v1_cart_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveItemsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveItemsResponse) ProtoMessage() {}
+
+func (x *RemoveItemsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cart_v1_cart_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveItemsResponse.ProtoReflect.Descriptor instead.
+func (*RemoveItemsResponse) Descriptor() ([]byte, []int) {
+	return file_cart_v1_cart_proto_rawDescGZIP(), []int{8}
+}
+
 var File_cart_v1_cart_proto protoreflect.FileDescriptor
 
 const file_cart_v1_cart_proto_rawDesc = "" +
 	"\n" +
-	"\x12cart/v1/cart.proto\x12\acart.v1\"E\n" +
+	"\x12cart/v1/cart.proto\x12\acart.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x80\x01\n" +
 	"\bCartItem\x12\x1d\n" +
 	"\n" +
 	"product_id\x18\x01 \x01(\x03R\tproductId\x12\x1a\n" +
-	"\bquantity\x18\x02 \x01(\x05R\bquantity\")\n" +
+	"\bquantity\x18\x02 \x01(\x05R\bquantity\x129\n" +
+	"\n" +
+	"updated_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\")\n" +
 	"\x0eGetCartRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\x03R\x06userId\":\n" +
 	"\x0fGetCartResponse\x12'\n" +
@@ -367,11 +468,16 @@ const file_cart_v1_cart_proto_rawDesc = "" +
 	"\x05items\x18\x01 \x03(\v2\x11.cart.v1.CartItemR\x05items\"'\n" +
 	"\fClearRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\x03R\x06userId\"\x0f\n" +
-	"\rClearResponse2\xc1\x01\n" +
+	"\rClearResponse\"V\n" +
+	"\x12RemoveItemsRequest\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\x03R\x06userId\x12'\n" +
+	"\x05items\x18\x02 \x03(\v2\x11.cart.v1.CartItemR\x05items\"\x15\n" +
+	"\x13RemoveItemsResponse2\x8b\x02\n" +
 	"\vCartService\x12<\n" +
 	"\aGetCart\x12\x17.cart.v1.GetCartRequest\x1a\x18.cart.v1.GetCartResponse\x12<\n" +
 	"\aSetItem\x12\x17.cart.v1.SetItemRequest\x1a\x18.cart.v1.SetItemResponse\x126\n" +
-	"\x05Clear\x12\x15.cart.v1.ClearRequest\x1a\x16.cart.v1.ClearResponseBCZAgithub.com/masesmirnov/express-orders/internal/gen/cart/v1;cartv1b\x06proto3"
+	"\x05Clear\x12\x15.cart.v1.ClearRequest\x1a\x16.cart.v1.ClearResponse\x12H\n" +
+	"\vRemoveItems\x12\x1b.cart.v1.RemoveItemsRequest\x1a\x1c.cart.v1.RemoveItemsResponseBCZAgithub.com/masesmirnov/express-orders/internal/gen/cart/v1;cartv1b\x06proto3"
 
 var (
 	file_cart_v1_cart_proto_rawDescOnce sync.Once
@@ -385,30 +491,37 @@ func file_cart_v1_cart_proto_rawDescGZIP() []byte {
 	return file_cart_v1_cart_proto_rawDescData
 }
 
-var file_cart_v1_cart_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_cart_v1_cart_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_cart_v1_cart_proto_goTypes = []any{
-	(*CartItem)(nil),        // 0: cart.v1.CartItem
-	(*GetCartRequest)(nil),  // 1: cart.v1.GetCartRequest
-	(*GetCartResponse)(nil), // 2: cart.v1.GetCartResponse
-	(*SetItemRequest)(nil),  // 3: cart.v1.SetItemRequest
-	(*SetItemResponse)(nil), // 4: cart.v1.SetItemResponse
-	(*ClearRequest)(nil),    // 5: cart.v1.ClearRequest
-	(*ClearResponse)(nil),   // 6: cart.v1.ClearResponse
+	(*CartItem)(nil),              // 0: cart.v1.CartItem
+	(*GetCartRequest)(nil),        // 1: cart.v1.GetCartRequest
+	(*GetCartResponse)(nil),       // 2: cart.v1.GetCartResponse
+	(*SetItemRequest)(nil),        // 3: cart.v1.SetItemRequest
+	(*SetItemResponse)(nil),       // 4: cart.v1.SetItemResponse
+	(*ClearRequest)(nil),          // 5: cart.v1.ClearRequest
+	(*ClearResponse)(nil),         // 6: cart.v1.ClearResponse
+	(*RemoveItemsRequest)(nil),    // 7: cart.v1.RemoveItemsRequest
+	(*RemoveItemsResponse)(nil),   // 8: cart.v1.RemoveItemsResponse
+	(*timestamppb.Timestamp)(nil), // 9: google.protobuf.Timestamp
 }
 var file_cart_v1_cart_proto_depIdxs = []int32{
-	0, // 0: cart.v1.GetCartResponse.items:type_name -> cart.v1.CartItem
-	0, // 1: cart.v1.SetItemResponse.items:type_name -> cart.v1.CartItem
-	1, // 2: cart.v1.CartService.GetCart:input_type -> cart.v1.GetCartRequest
-	3, // 3: cart.v1.CartService.SetItem:input_type -> cart.v1.SetItemRequest
-	5, // 4: cart.v1.CartService.Clear:input_type -> cart.v1.ClearRequest
-	2, // 5: cart.v1.CartService.GetCart:output_type -> cart.v1.GetCartResponse
-	4, // 6: cart.v1.CartService.SetItem:output_type -> cart.v1.SetItemResponse
-	6, // 7: cart.v1.CartService.Clear:output_type -> cart.v1.ClearResponse
-	5, // [5:8] is the sub-list for method output_type
-	2, // [2:5] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	9, // 0: cart.v1.CartItem.updated_at:type_name -> google.protobuf.Timestamp
+	0, // 1: cart.v1.GetCartResponse.items:type_name -> cart.v1.CartItem
+	0, // 2: cart.v1.SetItemResponse.items:type_name -> cart.v1.CartItem
+	0, // 3: cart.v1.RemoveItemsRequest.items:type_name -> cart.v1.CartItem
+	1, // 4: cart.v1.CartService.GetCart:input_type -> cart.v1.GetCartRequest
+	3, // 5: cart.v1.CartService.SetItem:input_type -> cart.v1.SetItemRequest
+	5, // 6: cart.v1.CartService.Clear:input_type -> cart.v1.ClearRequest
+	7, // 7: cart.v1.CartService.RemoveItems:input_type -> cart.v1.RemoveItemsRequest
+	2, // 8: cart.v1.CartService.GetCart:output_type -> cart.v1.GetCartResponse
+	4, // 9: cart.v1.CartService.SetItem:output_type -> cart.v1.SetItemResponse
+	6, // 10: cart.v1.CartService.Clear:output_type -> cart.v1.ClearResponse
+	8, // 11: cart.v1.CartService.RemoveItems:output_type -> cart.v1.RemoveItemsResponse
+	8, // [8:12] is the sub-list for method output_type
+	4, // [4:8] is the sub-list for method input_type
+	4, // [4:4] is the sub-list for extension type_name
+	4, // [4:4] is the sub-list for extension extendee
+	0, // [0:4] is the sub-list for field type_name
 }
 
 func init() { file_cart_v1_cart_proto_init() }
@@ -422,7 +535,7 @@ func file_cart_v1_cart_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cart_v1_cart_proto_rawDesc), len(file_cart_v1_cart_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
