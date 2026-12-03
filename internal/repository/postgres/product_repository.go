@@ -67,32 +67,45 @@ func (r *ProductRepository) Reserve(ctx context.Context, reservationID string, i
 		return r.storedReservation(ctx, tx, reservationID)
 	}
 
-	reserved := make([]catalog.ReservedItem, 0, len(items))
+	batch := &pgx.Batch{}
 	for _, item := range items {
-		taken := catalog.ReservedItem{ProductID: item.ProductID, Quantity: item.Quantity}
-		err := tx.QueryRow(ctx,
+		batch.Queue(
 			`UPDATE products
 			 SET stock = stock - $2
 			 WHERE id = $1 AND stock >= $2
 			 RETURNING name, price`,
 			item.ProductID, item.Quantity,
-		).Scan(&taken.Name, &taken.Price)
+		)
+		batch.Queue(
+			`INSERT INTO reservation_items (reservation_id, product_id, name, price, quantity)
+			 SELECT $1, id, name, price, $3
+			 FROM products
+			 WHERE id = $2`,
+			reservationID, item.ProductID, item.Quantity,
+		)
+	}
+	results := tx.SendBatch(ctx, batch)
+
+	reserved := make([]catalog.ReservedItem, 0, len(items))
+	for _, item := range items {
+		taken := catalog.ReservedItem{ProductID: item.ProductID, Quantity: item.Quantity}
+		err := results.QueryRow().Scan(&taken.Name, &taken.Price)
 		if errors.Is(err, pgx.ErrNoRows) {
+			_ = results.Close()
 			return nil, r.reserveFailure(ctx, tx, item.ProductID)
 		}
 		if err != nil {
+			_ = results.Close()
 			return nil, fmt.Errorf("take product %d out of stock: %w", item.ProductID, err)
 		}
-
-		_, err = tx.Exec(ctx,
-			`INSERT INTO reservation_items (reservation_id, product_id, name, price, quantity)
-			 VALUES ($1, $2, $3, $4, $5)`,
-			reservationID, taken.ProductID, taken.Name, taken.Price, taken.Quantity,
-		)
-		if err != nil {
+		if _, err := results.Exec(); err != nil {
+			_ = results.Close()
 			return nil, fmt.Errorf("insert reservation item: %w", err)
 		}
 		reserved = append(reserved, taken)
+	}
+	if err := results.Close(); err != nil {
+		return nil, fmt.Errorf("reserve products: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {

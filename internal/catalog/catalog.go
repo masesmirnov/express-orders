@@ -56,7 +56,9 @@ type ReservedItem struct {
 // reservation records it as released, so it cannot be made afterwards.
 //
 // Both calls change products in the order of their ids, so two transactions
-// over the same products never wait for each other in a circle.
+// over the same products never wait for each other in a circle. A product row
+// stays locked until the transaction commits, so the statements that touch
+// products go to the database in one round trip.
 type Repository interface {
 	List(ctx context.Context, limit, offset int) ([]Product, error)
 	GetByIDs(ctx context.Context, ids []int64) ([]Product, error)
