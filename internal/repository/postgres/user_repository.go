@@ -30,8 +30,7 @@ func (r *UserRepository) Create(ctx context.Context, user auth.User) (auth.User,
 		user.Login, user.PasswordHash, string(user.Role), user.CreatedAt,
 	).Scan(&user.ID)
 
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == uniqueViolation {
 		return auth.User{}, auth.ErrLoginTaken
 	}
 	if err != nil {

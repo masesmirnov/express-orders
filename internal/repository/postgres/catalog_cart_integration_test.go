@@ -162,24 +162,34 @@ func TestProductRepository_ReserveRacingWithReleaseKeepsStock(t *testing.T) {
 	repository := newProductRepository(t)
 	items := []catalog.StockItem{{ProductID: 1, Quantity: 1}, {ProductID: 2, Quantity: 1}}
 
-	for range 20 {
+	outcomes := map[bool]int{}
+	for range 100 {
 		reservationID := uuid.NewString()
+		var reserved bool
+		start := make(chan struct{})
 		var wg sync.WaitGroup
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
+			<-start
 			_, err := repository.Reserve(context.Background(), reservationID, items)
 			if err != nil {
 				assert.ErrorIs(t, err, catalog.ErrReservationReleased)
 			}
+			reserved = err == nil
 		}()
 		go func() {
 			defer wg.Done()
+			<-start
 			assert.NoError(t, repository.Release(context.Background(), reservationID))
 		}()
+		close(start)
 		wg.Wait()
+		outcomes[reserved]++
 	}
 
+	assert.Positive(t, outcomes[true], "the reserve never won the race")
+	assert.Positive(t, outcomes[false], "the release never won the race")
 	assert.Equal(t, int32(10), stockOf(t, repository, 1))
 	assert.Equal(t, int32(3), stockOf(t, repository, 2))
 }

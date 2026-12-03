@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,6 +21,11 @@ import (
 const idempotencyKeyIndex = "orders_customer_id_idempotency_key_idx"
 
 const insertOrderEvent = `INSERT INTO outbox (kind, key, payload, traceparent) VALUES ($1, $2, $3, $4)`
+
+const selectOrderItems = `SELECT order_id, COALESCE(product_id, 0), name, quantity, price
+	 FROM order_items
+	 WHERE order_id = ANY($1)
+	 ORDER BY order_id, position`
 
 type OrderRepository struct {
 	pool *pgxpool.Pool
@@ -63,8 +69,7 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 		value.CustomerID, value.Status, value.TotalPrice, value.Version, value.CreatedAt, value.IdempotencyKey, value.ReservationID,
 	).Scan(&value.ID)
 
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation && pgErr.ConstraintName == idempotencyKeyIndex {
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == uniqueViolation && pgErr.ConstraintName == idempotencyKeyIndex {
 		return order.Order{}, order.ErrDuplicateRequest
 	}
 	if err != nil {
@@ -102,12 +107,25 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 }
 
 func (r *OrderRepository) GetByID(ctx context.Context, id int64) (order.Order, error) {
-	rows, err := r.pool.Query(ctx,
+	batch := &pgx.Batch{}
+	batch.Queue(
 		`SELECT id, COALESCE(customer_id, 0), status, total_price, version, created_at, COALESCE(reservation_id::text, '')
 		 FROM orders
 		 WHERE id = $1`,
 		id,
 	)
+	batch.Queue(selectOrderItems, []int64{id})
+	batch.Queue(
+		`SELECT status, changed_at
+		 FROM order_status_history
+		 WHERE order_id = $1
+		 ORDER BY id`,
+		id,
+	)
+	results := r.pool.SendBatch(ctx, batch)
+	defer func() { _ = results.Close() }()
+
+	rows, err := results.Query()
 	if err != nil {
 		return order.Order{}, fmt.Errorf("select order: %w", err)
 	}
@@ -119,19 +137,17 @@ func (r *OrderRepository) GetByID(ctx context.Context, id int64) (order.Order, e
 		return order.Order{}, fmt.Errorf("select order: %w", err)
 	}
 
-	items, err := r.items(ctx, []int64{id})
+	rows, err = results.Query()
+	if err != nil {
+		return order.Order{}, fmt.Errorf("select order items: %w", err)
+	}
+	items, err := collectItems(rows, 1)
 	if err != nil {
 		return order.Order{}, err
 	}
 	found.Items = items[id]
 
-	rows, err = r.pool.Query(ctx,
-		`SELECT status, changed_at
-		 FROM order_status_history
-		 WHERE order_id = $1
-		 ORDER BY id`,
-		id,
-	)
+	rows, err = results.Query()
 	if err != nil {
 		return order.Order{}, fmt.Errorf("select status history: %w", err)
 	}
@@ -143,6 +159,9 @@ func (r *OrderRepository) GetByID(ctx context.Context, id int64) (order.Order, e
 	})
 	if err != nil {
 		return order.Order{}, fmt.Errorf("select status history: %w", err)
+	}
+	if err := results.Close(); err != nil {
+		return order.Order{}, fmt.Errorf("select order: %w", err)
 	}
 	return found, nil
 }
@@ -175,14 +194,28 @@ func (r *OrderRepository) List(ctx context.Context, filter order.ListFilter) ([]
 	if filter.NewestFirst {
 		direction = "DESC"
 	}
+	args := pgx.NamedArgs{"limit": filter.Limit, "offset": filter.Offset}
+	var conditions []string
+	if filter.Status != "" {
+		conditions = append(conditions, "status = @status")
+		args["status"] = string(filter.Status)
+	}
+	if filter.CustomerID != 0 {
+		conditions = append(conditions, "customer_id = @customer_id")
+		args["customer_id"] = filter.CustomerID
+	}
+	where := ""
+	if len(conditions) > 0 {
+		where = "WHERE " + strings.Join(conditions, " AND ")
+	}
+
 	rows, err := r.pool.Query(ctx,
 		`SELECT id, COALESCE(customer_id, 0), status, total_price, version, created_at, COALESCE(reservation_id::text, '')
 		 FROM orders
-		 WHERE ($1 = '' OR status = $1)
-		   AND ($4::bigint = 0 OR customer_id = $4)
+		 `+where+`
 		 ORDER BY id `+direction+`
-		 LIMIT $2 OFFSET $3`,
-		string(filter.Status), filter.Limit, filter.Offset, filter.CustomerID,
+		 LIMIT @limit OFFSET @offset`,
+		args,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("select orders: %w", err)
@@ -239,33 +272,28 @@ func (r *OrderRepository) Update(ctx context.Context, value order.Order) (order.
 		return order.Order{}, order.ErrConcurrentUpdate
 	}
 
-	_, err = tx.Exec(ctx,
-		`INSERT INTO order_status_history (order_id, status, changed_at)
-		 VALUES ($1, $2, $3)`,
-		value.ID, last.Status, last.ChangedAt,
-	)
-	if err != nil {
-		return order.Order{}, fmt.Errorf("insert status history: %w", err)
-	}
-
 	value.Version++
 	event, err := json.Marshal(value.LastEvent())
 	if err != nil {
 		return order.Order{}, fmt.Errorf("encode order event: %w", err)
 	}
-	if _, err := tx.Exec(ctx, insertOrderEvent, outbox.KindOrderEvent, strconv.FormatInt(value.ID, 10), event, telemetry.TraceParent(ctx)); err != nil {
-		return order.Order{}, fmt.Errorf("insert order event: %w", err)
-	}
 
+	batch := &pgx.Batch{}
+	batch.Queue(
+		`INSERT INTO order_status_history (order_id, status, changed_at)
+		 VALUES ($1, $2, $3)`,
+		value.ID, last.Status, last.ChangedAt,
+	)
+	batch.Queue(insertOrderEvent, outbox.KindOrderEvent, strconv.FormatInt(value.ID, 10), event, telemetry.TraceParent(ctx))
 	if value.Status == order.StatusCancelled && value.ReservationID != "" {
-		_, err = tx.Exec(ctx,
+		batch.Queue(
 			`INSERT INTO outbox (kind, key, traceparent)
 			 VALUES ($1, $2, $3)`,
 			outbox.KindReleaseReservation, value.ReservationID, telemetry.TraceParent(ctx),
 		)
-		if err != nil {
-			return order.Order{}, fmt.Errorf("insert reservation release: %w", err)
-		}
+	}
+	if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+		return order.Order{}, fmt.Errorf("insert status history, event and release: %w", err)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -321,19 +349,17 @@ func (r *OrderRepository) BoughtCartItems(ctx context.Context, customerID int64)
 }
 
 func (r *OrderRepository) items(ctx context.Context, orderIDs []int64) (map[int64][]order.Item, error) {
-	rows, err := r.pool.Query(ctx,
-		`SELECT order_id, COALESCE(product_id, 0), name, quantity, price
-		 FROM order_items
-		 WHERE order_id = ANY($1)
-		 ORDER BY order_id, position`,
-		orderIDs,
-	)
+	rows, err := r.pool.Query(ctx, selectOrderItems, orderIDs)
 	if err != nil {
 		return nil, fmt.Errorf("select order items: %w", err)
 	}
+	return collectItems(rows, len(orderIDs))
+}
+
+func collectItems(rows pgx.Rows, orders int) (map[int64][]order.Item, error) {
 	defer rows.Close()
 
-	items := make(map[int64][]order.Item, len(orderIDs))
+	items := make(map[int64][]order.Item, orders)
 	for rows.Next() {
 		var orderID int64
 		var item order.Item
