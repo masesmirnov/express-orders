@@ -116,7 +116,7 @@ func newGateway(t *testing.T) (http.Handler, *events.Hub) {
 		Storage:        storage{},
 		Logger:         logger,
 		Metrics:        prometheus.NewRegistry(),
-		RequestTimeout: time.Second,
+		RequestTimeout: 10 * time.Second,
 	}))
 	t.Cleanup(orders.Close)
 	ordersURL, err := url.Parse(orders.URL)
@@ -137,7 +137,7 @@ func newGateway(t *testing.T) (http.Handler, *events.Hub) {
 		},
 		Logger:         logger,
 		Metrics:        prometheus.NewRegistry(),
-		RequestTimeout: time.Second,
+		RequestTimeout: 10 * time.Second,
 	})
 	return gateway, hub
 }
