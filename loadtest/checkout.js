@@ -23,7 +23,9 @@ export const options = {
   },
   thresholds: {
     http_req_failed: ['rate<0.01'],
+    'http_req_duration{step:cart}': ['p(99)<500'],
     'http_req_duration{step:checkout}': ['p(99)<500'],
+    'http_req_duration{step:status}': ['p(99)<500'],
   },
   setupTimeout: '120s',
 };
