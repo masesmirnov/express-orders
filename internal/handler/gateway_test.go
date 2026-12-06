@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -44,7 +45,8 @@ type cartView struct {
 		Subtotal  int64  `json:"subtotal"`
 		Available bool   `json:"available"`
 	} `json:"items"`
-	TotalPrice int64 `json:"total_price"`
+	TotalPrice    int64 `json:"total_price"`
+	DeliveryPrice int64 `json:"delivery_price"`
 }
 
 type productView struct {
@@ -81,9 +83,11 @@ func newGateway(t *testing.T) (http.Handler, *events.Hub) {
 	catalogClient, cartClient := grpcclient.NewCatalog(connection), grpcclient.NewCart(connection)
 
 	repository := memory.NewOrderRepository()
+	addresses := memory.NewAddressRepository()
 	checkout := &service.Checkout{
 		Cart:           cartClient,
 		Stock:          catalogClient,
+		Addresses:      addresses,
 		ReservationTTL: time.Minute,
 		Logger:         logger,
 	}
@@ -111,6 +115,7 @@ func newGateway(t *testing.T) (http.Handler, *events.Hub) {
 
 	orders := httptest.NewServer(handler.NewRouter(handler.Dependencies{
 		Orders:         service.NewOrderService(repository, checkout),
+		Addresses:      service.NewAddressService(addresses),
 		Auth:           auth.NewService(memory.NewUserRepository(), tokens),
 		Tokens:         tokens,
 		Storage:        storage{},
@@ -270,11 +275,30 @@ func TestGateway_CheckoutReservesStock(t *testing.T) {
 	require.Equal(t, http.StatusOK, doAs(t, gateway, anna, http.MethodPut, "/api/v1/cart/items/1", `{"quantity":4}`).Code)
 	require.Equal(t, http.StatusOK, doAs(t, gateway, anna, http.MethodPut, "/api/v1/cart/items/2", `{"quantity":1}`).Code)
 
-	placed := doAs(t, gateway, anna, http.MethodPost, "/api/v1/orders/checkout", "")
+	inCart := decode[cartView](t, doAs(t, gateway, anna, http.MethodGet, "/api/v1/cart", ""))
+	assert.Equal(t, int64(order.DeliveryFee), inCart.DeliveryPrice)
+
+	added := doAs(t, gateway, anna, http.MethodPost, "/api/v1/addresses", `{"label":"Дом","line":" Лесная улица, 7 ","entrance":"2","floor":"5"}`)
+	require.Equal(t, http.StatusCreated, added.Code)
+	home := decode[order.Address](t, added)
+	assert.Equal(t, []order.Address{home}, decode[[]order.Address](t, doAs(t, gateway, anna, http.MethodGet, "/api/v1/addresses", "")))
+	assert.Empty(t, decode[[]order.Address](t, doAs(t, gateway, operator, http.MethodGet, "/api/v1/addresses", "")))
+
+	foreign := doAs(t, gateway, operator, http.MethodPost, "/api/v1/orders/checkout", fmt.Sprintf(`{"address_id":%d}`, home.ID))
+	require.Equal(t, http.StatusNotFound, foreign.Code)
+	assert.Equal(t, "ADDRESS_NOT_FOUND", decode[handler.ErrorResponse](t, foreign).Code)
+
+	placed := doAs(t, gateway, anna, http.MethodPost, "/api/v1/orders/checkout", fmt.Sprintf(`{"address_id":%d,"comment":"Домофон не работает"}`, home.ID))
 	require.Equal(t, http.StatusCreated, placed.Code)
 	assert.Equal(t, "/api/v1/orders/1", placed.Header().Get("Location"))
 	created := decode[order.Order](t, placed)
 	assert.Equal(t, int64(4*8990+12990), created.TotalPrice)
+	assert.Equal(t, int64(order.DeliveryFee), created.DeliveryPrice)
+	assert.Equal(t, order.Delivery{Address: "Лесная улица, 7", Entrance: "2", Floor: "5", Comment: "Домофон не работает"}, created.Delivery)
+
+	require.Equal(t, http.StatusNoContent, doAs(t, gateway, anna, http.MethodDelete, fmt.Sprintf("/api/v1/addresses/%d", home.ID), "").Code)
+	stored := decode[order.Order](t, doAs(t, gateway, anna, http.MethodGet, "/api/v1/orders/1", ""))
+	assert.Equal(t, created.Delivery, stored.Delivery)
 	require.Len(t, created.Items, 2)
 	assert.Equal(t, "Молоко 3,2%", created.Items[0].Name)
 	assert.Equal(t, int64(1), created.Items[0].ProductID)
@@ -289,7 +313,7 @@ func TestGateway_CheckoutReservesStock(t *testing.T) {
 	assert.Equal(t, "OUT_OF_STOCK", decode[handler.ErrorResponse](t, short).Code)
 	assert.Equal(t, int32(2), stockOf(t, gateway, 2))
 
-	cancelled := doAs(t, gateway, operator, http.MethodPatch, "/api/v1/orders/1/status", `{"status":"cancelled"}`)
+	cancelled := doAs(t, gateway, anna, http.MethodPatch, "/api/v1/orders/1/status", `{"status":"cancelled"}`)
 	require.Equal(t, http.StatusOK, cancelled.Code)
 	assert.EventuallyWithT(t, func(c *assert.CollectT) {
 		assert.Equal(c, int32(10), stockOf(c, gateway, 1))

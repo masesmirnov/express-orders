@@ -104,6 +104,7 @@ func run() error {
 		}
 	}
 
+	addresses := postgres.NewAddressRepository(pool)
 	var checkout *service.Checkout
 	deliveries := map[string]outbox.Handler{}
 	if cfg.CatalogAddr != "" {
@@ -123,6 +124,7 @@ func run() error {
 		checkout = &service.Checkout{
 			Cart:           grpcclient.NewCart(cartConn),
 			Stock:          stock,
+			Addresses:      addresses,
 			ReservationTTL: cfg.ReservationTTL,
 			Logger:         logger,
 		}
@@ -158,6 +160,7 @@ func run() error {
 
 	router := handler.NewRouter(handler.Dependencies{
 		Orders:         service.NewOrderService(postgres.NewOrderRepository(pool), checkout),
+		Addresses:      service.NewAddressService(addresses),
 		Auth:           authService,
 		Tokens:         tokens,
 		Storage:        pool,

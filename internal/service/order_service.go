@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -40,6 +41,7 @@ type Stock interface {
 type Checkout struct {
 	Cart           Cart
 	Stock          Stock
+	Addresses      order.AddressBook
 	ReservationTTL time.Duration
 	Logger         *slog.Logger
 }
@@ -83,13 +85,18 @@ func (s *OrderService) Create(ctx context.Context, actor order.Actor, input orde
 	return saved, err
 }
 
-func (s *OrderService) Checkout(ctx context.Context, actor order.Actor, idempotencyKey string) (order.Order, error) {
+func (s *OrderService) Checkout(ctx context.Context, actor order.Actor, input order.CheckoutInput) (order.Order, error) {
 	if s.checkout == nil {
 		return order.Order{}, order.ErrCheckoutUnavailable
 	}
+	idempotencyKey := input.IdempotencyKey
 	found, replayed, err := s.findByKey(ctx, actor, idempotencyKey)
 	if err != nil || replayed {
 		return found, err
+	}
+	delivery, err := s.delivery(ctx, actor, input)
+	if err != nil {
+		return order.Order{}, err
 	}
 
 	inCart, err := s.checkout.Cart.Items(ctx, actor.UserID)
@@ -138,6 +145,8 @@ func (s *OrderService) Checkout(ctx context.Context, actor order.Actor, idempote
 	if err != nil {
 		return order.Order{}, err
 	}
+	fresh.DeliveryPrice = order.DeliveryPrice(fresh.TotalPrice)
+	fresh.Delivery = delivery
 	fresh.IdempotencyKey = idempotencyKey
 	fresh.ReservationID = reservationID
 	fresh.FromCart = fromCart
@@ -243,6 +252,24 @@ func (s *OrderService) findByKey(ctx context.Context, actor order.Actor, key str
 		return order.Order{}, false, fmt.Errorf("find order by idempotency key: %w", err)
 	}
 	return stored, true, nil
+}
+
+func (s *OrderService) delivery(ctx context.Context, actor order.Actor, input order.CheckoutInput) (order.Delivery, error) {
+	comment := strings.TrimSpace(input.Comment)
+	if utf8.RuneCountInString(comment) > order.MaxCommentLength {
+		return order.Delivery{}, fmt.Errorf("%w: comment must be at most %d characters long", order.ErrInvalidOrder, order.MaxCommentLength)
+	}
+	if !utf8.ValidString(comment) {
+		return order.Delivery{}, fmt.Errorf("%w: comment must be valid UTF-8", order.ErrInvalidOrder)
+	}
+	if input.AddressID == 0 {
+		return order.Delivery{Comment: comment}, nil
+	}
+	address, err := s.checkout.Addresses.Get(ctx, actor.UserID, input.AddressID)
+	if err != nil {
+		return order.Delivery{}, fmt.Errorf("get address %d: %w", input.AddressID, err)
+	}
+	return order.Delivery{Address: address.Line, Entrance: address.Entrance, Floor: address.Floor, Comment: comment}, nil
 }
 
 func (s *OrderService) emptyCart(ctx context.Context, actor order.Actor, key string) (order.Order, error) {

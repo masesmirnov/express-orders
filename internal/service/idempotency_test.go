@@ -126,7 +126,7 @@ func TestOrderService_Checkout_ConcurrentRetriesMakeOneOrder(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			created, err := svc.Checkout(context.Background(), customer, "pay-button")
+			created, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{IdempotencyKey: "pay-button"})
 			assert.NoError(t, err)
 			ids <- created.ID
 		}()
@@ -153,9 +153,9 @@ func TestOrderService_Checkout_IdempotencyKey(t *testing.T) {
 		repository, stock := &fakeRepository{}, &fakeStock{}
 		svc := newCheckout(repository, &fakeCart{items: inCart}, stock)
 
-		first, err := svc.Checkout(context.Background(), customer, "pay-button")
+		first, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{IdempotencyKey: "pay-button"})
 		require.NoError(t, err)
-		second, err := svc.Checkout(context.Background(), customer, "pay-button")
+		second, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{IdempotencyKey: "pay-button"})
 		require.NoError(t, err)
 
 		assert.Equal(t, first.ID, second.ID)
@@ -168,11 +168,11 @@ func TestOrderService_Checkout_IdempotencyKey(t *testing.T) {
 
 		repository, stock := &fakeRepository{}, &fakeStock{}
 		svc := newCheckout(repository, &fakeCart{items: inCart}, stock)
-		winner, err := svc.Checkout(context.Background(), customer, "pay-button")
+		winner, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{IdempotencyKey: "pay-button"})
 		require.NoError(t, err)
 		repository.hideKeyOnce = true
 
-		loser, err := svc.Checkout(context.Background(), customer, "pay-button")
+		loser, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{IdempotencyKey: "pay-button"})
 
 		require.NoError(t, err)
 		assert.Equal(t, winner.ID, loser.ID)
@@ -184,13 +184,13 @@ func TestOrderService_Checkout_IdempotencyKey(t *testing.T) {
 
 		repository, cart, stock := &fakeRepository{}, &fakeCart{items: inCart}, &fakeStock{}
 		svc := newCheckout(repository, cart, stock)
-		winner, err := svc.Checkout(context.Background(), customer, "pay-button")
+		winner, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{IdempotencyKey: "pay-button"})
 		require.NoError(t, err)
 		repository.hideKeyOnce = true
 		repository.bought = nil
 		cart.items = inCart
 
-		loser, err := svc.Checkout(context.Background(), customer, "pay-button")
+		loser, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{IdempotencyKey: "pay-button"})
 
 		require.NoError(t, err)
 		assert.Equal(t, winner.ID, loser.ID)

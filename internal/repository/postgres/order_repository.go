@@ -63,10 +63,12 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 	}
 
 	err = tx.QueryRow(ctx,
-		`INSERT INTO orders (customer_id, status, total_price, version, created_at, idempotency_key, reservation_id)
-		 VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, '')::uuid)
+		`INSERT INTO orders (customer_id, status, total_price, version, created_at, idempotency_key, reservation_id,
+		                     delivery_price, delivery_address, delivery_entrance, delivery_floor, delivery_comment)
+		 VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), NULLIF($7, '')::uuid, $8, $9, $10, $11, $12)
 		 RETURNING id`,
 		value.CustomerID, value.Status, value.TotalPrice, value.Version, value.CreatedAt, value.IdempotencyKey, value.ReservationID,
+		value.DeliveryPrice, value.Delivery.Address, value.Delivery.Entrance, value.Delivery.Floor, value.Delivery.Comment,
 	).Scan(&value.ID)
 
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == uniqueViolation && pgErr.ConstraintName == idempotencyKeyIndex {
@@ -109,7 +111,8 @@ func (r *OrderRepository) Create(ctx context.Context, value order.Order) (order.
 func (r *OrderRepository) GetByID(ctx context.Context, id int64) (order.Order, error) {
 	batch := &pgx.Batch{}
 	batch.Queue(
-		`SELECT id, COALESCE(customer_id, 0), status, total_price, version, created_at, COALESCE(reservation_id::text, '')
+		`SELECT id, COALESCE(customer_id, 0), status, total_price, version, created_at, COALESCE(reservation_id::text, ''),
+		        delivery_price, delivery_address, delivery_entrance, delivery_floor, delivery_comment
 		 FROM orders
 		 WHERE id = $1`,
 		id,
@@ -210,7 +213,8 @@ func (r *OrderRepository) List(ctx context.Context, filter order.ListFilter) ([]
 	}
 
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, COALESCE(customer_id, 0), status, total_price, version, created_at, COALESCE(reservation_id::text, '')
+		`SELECT id, COALESCE(customer_id, 0), status, total_price, version, created_at, COALESCE(reservation_id::text, ''),
+		        delivery_price, delivery_address, delivery_entrance, delivery_floor, delivery_comment
 		 FROM orders
 		 `+where+`
 		 ORDER BY id `+direction+`
@@ -376,7 +380,8 @@ func collectItems(rows pgx.Rows, orders int) (map[int64][]order.Item, error) {
 
 func scanOrder(row pgx.CollectableRow) (order.Order, error) {
 	var found order.Order
-	err := row.Scan(&found.ID, &found.CustomerID, &found.Status, &found.TotalPrice, &found.Version, &found.CreatedAt, &found.ReservationID)
+	err := row.Scan(&found.ID, &found.CustomerID, &found.Status, &found.TotalPrice, &found.Version, &found.CreatedAt, &found.ReservationID,
+		&found.DeliveryPrice, &found.Delivery.Address, &found.Delivery.Entrance, &found.Delivery.Floor, &found.Delivery.Comment)
 	found.CreatedAt = found.CreatedAt.UTC()
 	return found, err
 }

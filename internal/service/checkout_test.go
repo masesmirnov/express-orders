@@ -132,7 +132,7 @@ func TestOrderService_Checkout(t *testing.T) {
 		repository, cart, stock := &fakeRepository{}, &fakeCart{items: inCart}, &fakeStock{}
 		svc := newCheckout(repository, cart, stock)
 
-		created, err := svc.Checkout(context.Background(), customer, "")
+		created, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{})
 
 		require.NoError(t, err)
 		assert.Equal(t, customer.UserID, created.CustomerID)
@@ -214,7 +214,7 @@ func TestOrderService_Checkout(t *testing.T) {
 
 			svc := newCheckout(tt.repository, tt.cart, tt.stock)
 
-			_, err := svc.Checkout(context.Background(), customer, "")
+			_, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{})
 
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Len(t, tt.repository.scheduled, tt.wantScheduled)
@@ -231,7 +231,7 @@ func TestOrderService_Checkout(t *testing.T) {
 		cart := &fakeCart{items: inCart, removeErr: errors.New("cart is down")}
 		svc := newCheckout(repository, cart, &fakeStock{})
 
-		created, err := svc.Checkout(context.Background(), customer, "")
+		created, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{})
 
 		require.NoError(t, err)
 		assert.Equal(t, int64(1), created.ID)
@@ -245,7 +245,7 @@ func TestOrderService_Checkout(t *testing.T) {
 
 		svc := service.NewOrderService(&fakeRepository{}, nil)
 
-		_, err := svc.Checkout(context.Background(), customer, "")
+		_, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{})
 
 		require.ErrorIs(t, err, order.ErrCheckoutUnavailable)
 	})
@@ -269,7 +269,7 @@ func TestOrderService_Checkout_ReservationExpiresBeforeTheOrderIsSaved(t *testin
 		Logger:         slog.New(slog.NewJSONHandler(io.Discard, nil)),
 	})
 
-	_, err := svc.Checkout(context.Background(), customer, "")
+	_, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{})
 
 	require.ErrorIs(t, err, order.ErrReservationExpired)
 	assert.Len(t, cart.items, 1)
@@ -328,13 +328,13 @@ func TestOrderService_Checkout_BoughtItemsAreNotSoldTwice(t *testing.T) {
 			cart := &fakeCart{items: []order.CartItem{cartRow(1, 2, 0), cartRow(4, 1, 1)}, removeErr: errors.New("cart is down")}
 			stock := &fakeStock{}
 			svc := newCheckout(repository, cart, stock)
-			_, err := svc.Checkout(context.Background(), customer, "first")
+			_, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{IdempotencyKey: "first"})
 			require.NoError(t, err)
 			require.Len(t, cart.items, 2)
 			cart.removeErr = nil
 			tt.afterOrder(cart)
 
-			_, err = svc.Checkout(context.Background(), customer, "second")
+			_, err = svc.Checkout(context.Background(), customer, order.CheckoutInput{IdempotencyKey: "second"})
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -385,7 +385,7 @@ func TestOrderService_CancelSchedulesRelease(t *testing.T) {
 
 			repository := memory.NewOrderRepository()
 			svc := newCheckout(repository, &fakeCart{items: inCart}, &fakeStock{})
-			created, err := svc.Checkout(context.Background(), customer, "")
+			created, err := svc.Checkout(context.Background(), customer, order.CheckoutInput{})
 			require.NoError(t, err)
 
 			_, err = svc.UpdateStatus(context.Background(), operator, created.ID, tt.next)

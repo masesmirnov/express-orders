@@ -15,6 +15,157 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/api/v1/addresses": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "addresses"
+                ],
+                "summary": "Адреса доставки покупателя",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/order.Address"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Нет токена, он повреждён или просрочен",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "У покупателя может быть не больше 10 адресов.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "addresses"
+                ],
+                "summary": "Добавить адрес доставки",
+                "parameters": [
+                    {
+                        "description": "Адрес, id в запросе не учитывается",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/order.Address"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/order.Address"
+                        }
+                    },
+                    "400": {
+                        "description": "Некорректный JSON или невалидный адрес",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Нет токена, он повреждён или просрочен",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Адресов уже 10",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/addresses/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "tags": [
+                    "addresses"
+                ],
+                "summary": "Удалить адрес доставки",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Идентификатор адреса",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Некорректный идентификатор",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Нет токена, он повреждён или просрочен",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Адрес не найден",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/auth/login": {
             "post": {
                 "description": "Возвращает JWT. Его передают в заголовке Authorization: Bearer \u003cтокен\u003e.",
@@ -621,7 +772,10 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Берёт корзину покупателя, резервирует товары в каталоге, создаёт заказ с названиями и ценами на момент резерва и убирает купленное из корзины.",
+                "description": "Берёт корзину покупателя, резервирует товары в каталоге, создаёт заказ с названиями и ценами на момент резерва и убирает купленное из корзины. Адрес берётся из адресной книги и запоминается в заказе, доставка бесплатна от 1500 ₽. Тело запроса можно не присылать.",
+                "consumes": [
+                    "application/json"
+                ],
                 "produces": [
                     "application/json"
                 ],
@@ -630,6 +784,14 @@ const docTemplate = `{
                 ],
                 "summary": "Оформить заказ из корзины",
                 "parameters": [
+                    {
+                        "description": "Адрес из адресной книги и комментарий курьеру",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/order.CheckoutInput"
+                        }
+                    },
                     {
                         "type": "string",
                         "description": "Ключ запроса: повтор с тем же ключом вернёт уже созданный заказ",
@@ -645,13 +807,19 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Корзина пуста или Idempotency-Key длиннее 128 символов",
+                        "description": "Корзина пуста, некорректный JSON, комментарий длиннее 300 символов или Idempotency-Key длиннее 128 символов",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
                     },
                     "401": {
                         "description": "Нет токена, он повреждён или просрочен",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Адрес не найден",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
@@ -1076,6 +1244,14 @@ const docTemplate = `{
         "handler.cartResponse": {
             "type": "object",
             "properties": {
+                "delivery_price": {
+                    "type": "integer",
+                    "example": 9900
+                },
+                "free_delivery_from": {
+                    "type": "integer",
+                    "example": 150000
+                },
                 "items": {
                     "type": "array",
                     "items": {
@@ -1130,6 +1306,44 @@ const docTemplate = `{
                 }
             }
         },
+        "order.Address": {
+            "type": "object",
+            "properties": {
+                "entrance": {
+                    "type": "string",
+                    "example": "2"
+                },
+                "floor": {
+                    "type": "string",
+                    "example": "5"
+                },
+                "id": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "label": {
+                    "type": "string",
+                    "example": "Дом"
+                },
+                "line": {
+                    "type": "string",
+                    "example": "Лесная улица, 7, кв. 41"
+                }
+            }
+        },
+        "order.CheckoutInput": {
+            "type": "object",
+            "properties": {
+                "address_id": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "comment": {
+                    "type": "string",
+                    "example": "Домофон не работает"
+                }
+            }
+        },
         "order.CreateOrderInput": {
             "type": "object",
             "properties": {
@@ -1138,6 +1352,27 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/order.NewItem"
                     }
+                }
+            }
+        },
+        "order.Delivery": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string",
+                    "example": "Лесная улица, 7, кв. 41"
+                },
+                "comment": {
+                    "type": "string",
+                    "example": "Домофон не работает"
+                },
+                "entrance": {
+                    "type": "string",
+                    "example": "2"
+                },
+                "floor": {
+                    "type": "string",
+                    "example": "5"
                 }
             }
         },
@@ -1189,6 +1424,13 @@ const docTemplate = `{
                 "customer_id": {
                     "type": "integer",
                     "example": 1
+                },
+                "delivery": {
+                    "$ref": "#/definitions/order.Delivery"
+                },
+                "delivery_price": {
+                    "type": "integer",
+                    "example": 0
                 },
                 "id": {
                     "type": "integer",

@@ -36,6 +36,8 @@ const (
 	codeServiceUnavailable      = "SERVICE_UNAVAILABLE"
 	codeEventsUnavailable       = "EVENTS_UNAVAILABLE"
 	codeOrderNotFound           = "ORDER_NOT_FOUND"
+	codeAddressNotFound         = "ADDRESS_NOT_FOUND"
+	codeTooManyAddresses        = "TOO_MANY_ADDRESSES"
 	codeInvalidStatusTransition = "INVALID_STATUS_TRANSITION"
 	codeConcurrentUpdate        = "CONCURRENT_UPDATE"
 	codeInternal                = "INTERNAL_ERROR"
@@ -109,6 +111,12 @@ func (h *common) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
 	case errors.Is(err, order.ErrInvalidOrder):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
+	case errors.Is(err, order.ErrInvalidAddress):
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
+	case errors.Is(err, order.ErrAddressNotFound):
+		writeJSON(w, http.StatusNotFound, ErrorResponse{Error: order.ErrAddressNotFound.Error(), Code: codeAddressNotFound})
+	case errors.Is(err, order.ErrTooManyAddresses):
+		writeJSON(w, http.StatusConflict, ErrorResponse{Error: order.ErrTooManyAddresses.Error(), Code: codeTooManyAddresses})
 	case errors.Is(err, order.ErrInvalidStatus):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeInvalidStatus})
 	case errors.Is(err, order.ErrOrderNotFound):

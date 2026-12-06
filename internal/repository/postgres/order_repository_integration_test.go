@@ -130,8 +130,11 @@ func count(t *testing.T, table string) int {
 
 func TestCreateAndGetByID(t *testing.T) {
 	repository := newRepository(t)
+	fresh := newOrder(t)
+	fresh.DeliveryPrice = order.DeliveryFee
+	fresh.Delivery = order.Delivery{Address: "Лесная улица, 7", Entrance: "2", Floor: "5", Comment: "Домофон не работает"}
 
-	created, err := repository.Create(context.Background(), newOrder(t))
+	created, err := repository.Create(context.Background(), fresh)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), created.ID)
 
@@ -328,6 +331,41 @@ func TestUserRepository(t *testing.T) {
 
 	_, err = users.GetByLogin(context.Background(), "nobody")
 	require.ErrorIs(t, err, auth.ErrUserNotFound)
+}
+
+func TestAddressRepository(t *testing.T) {
+	newRepository(t)
+	addresses := postgres.NewAddressRepository(pool)
+	const anna, operator = 1, 2
+
+	home, err := addresses.Add(context.Background(), anna, order.Address{Label: "Дом", Line: "Лесная улица, 7", Entrance: "2", Floor: "5"})
+	require.NoError(t, err)
+	work, err := addresses.Add(context.Background(), anna, order.Address{Line: "Тверская улица, 1"})
+	require.NoError(t, err)
+
+	found, err := addresses.Get(context.Background(), anna, home.ID)
+	require.NoError(t, err)
+	assert.Equal(t, home, found)
+	_, err = addresses.Get(context.Background(), operator, home.ID)
+	require.ErrorIs(t, err, order.ErrAddressNotFound)
+
+	listed, err := addresses.List(context.Background(), anna)
+	require.NoError(t, err)
+	assert.Equal(t, []order.Address{home, work}, listed)
+	listed, err = addresses.List(context.Background(), operator)
+	require.NoError(t, err)
+	assert.Empty(t, listed)
+
+	require.ErrorIs(t, addresses.Delete(context.Background(), operator, home.ID), order.ErrAddressNotFound)
+	require.NoError(t, addresses.Delete(context.Background(), anna, home.ID))
+	require.ErrorIs(t, addresses.Delete(context.Background(), anna, home.ID), order.ErrAddressNotFound)
+
+	for range order.MaxAddresses - 1 {
+		_, err = addresses.Add(context.Background(), anna, order.Address{Line: "Тверская улица, 1"})
+		require.NoError(t, err)
+	}
+	_, err = addresses.Add(context.Background(), anna, order.Address{Line: "Тверская улица, 1"})
+	require.ErrorIs(t, err, order.ErrTooManyAddresses)
 }
 
 func TestAPI_OrderLifecycle(t *testing.T) {

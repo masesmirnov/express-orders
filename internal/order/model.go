@@ -97,15 +97,78 @@ type StatusChange struct {
 	ChangedAt time.Time `json:"changed_at" example:"2026-12-03T10:15:00Z"`
 }
 
+const (
+	DeliveryFee      = 9900
+	FreeDeliveryFrom = 150000
+)
+
+func DeliveryPrice(goods int64) int64 {
+	if goods >= FreeDeliveryFrom {
+		return 0
+	}
+	return DeliveryFee
+}
+
+const (
+	MaxAddresses          = 10
+	MaxAddressLabelLength = 40
+	MaxAddressLineLength  = 200
+	MaxAddressPartLength  = 10
+	MaxCommentLength      = 300
+)
+
+type Address struct {
+	ID       int64  `json:"id" example:"1"`
+	Label    string `json:"label" example:"Дом"`
+	Line     string `json:"line" example:"Лесная улица, 7, кв. 41"`
+	Entrance string `json:"entrance" example:"2"`
+	Floor    string `json:"floor" example:"5"`
+}
+
+func (a Address) Validate() error {
+	if strings.TrimSpace(a.Line) == "" {
+		return fmt.Errorf("%w: line is required", ErrInvalidAddress)
+	}
+	if err := validText("line", a.Line, MaxAddressLineLength); err != nil {
+		return err
+	}
+	if err := validText("label", a.Label, MaxAddressLabelLength); err != nil {
+		return err
+	}
+	if err := validText("entrance", a.Entrance, MaxAddressPartLength); err != nil {
+		return err
+	}
+	return validText("floor", a.Floor, MaxAddressPartLength)
+}
+
+func validText(field, value string, limit int) error {
+	if utf8.RuneCountInString(value) > limit {
+		return fmt.Errorf("%w: %s must be at most %d characters long", ErrInvalidAddress, field, limit)
+	}
+	if !utf8.ValidString(value) || strings.ContainsFunc(value, unicode.IsControl) {
+		return fmt.Errorf("%w: %s must be valid UTF-8 text without control characters", ErrInvalidAddress, field)
+	}
+	return nil
+}
+
+type Delivery struct {
+	Address  string `json:"address" example:"Лесная улица, 7, кв. 41"`
+	Entrance string `json:"entrance" example:"2"`
+	Floor    string `json:"floor" example:"5"`
+	Comment  string `json:"comment" example:"Домофон не работает"`
+}
+
 type Order struct {
-	ID         int64          `json:"id" example:"1"`
-	CustomerID int64          `json:"customer_id" example:"1"`
-	Items      []Item         `json:"items"`
-	TotalPrice int64          `json:"total_price" example:"500000"`
-	Status     Status         `json:"status" example:"new"`
-	CreatedAt  time.Time      `json:"created_at" example:"2026-12-03T10:15:00Z"`
-	History    []StatusChange `json:"-"`
-	Version    int            `json:"-"`
+	ID            int64          `json:"id" example:"1"`
+	CustomerID    int64          `json:"customer_id" example:"1"`
+	Items         []Item         `json:"items"`
+	TotalPrice    int64          `json:"total_price" example:"500000"`
+	DeliveryPrice int64          `json:"delivery_price" example:"0"`
+	Delivery      Delivery       `json:"delivery,omitzero"`
+	Status        Status         `json:"status" example:"new"`
+	CreatedAt     time.Time      `json:"created_at" example:"2026-12-03T10:15:00Z"`
+	History       []StatusChange `json:"-"`
+	Version       int            `json:"-"`
 
 	IdempotencyKey string     `json:"-"`
 	ReservationID  string     `json:"-"`
@@ -174,6 +237,12 @@ type NewItem struct {
 type CreateOrderInput struct {
 	Items          []NewItem `json:"items"`
 	IdempotencyKey string    `json:"-"`
+}
+
+type CheckoutInput struct {
+	AddressID      int64  `json:"address_id" example:"1"`
+	Comment        string `json:"comment" example:"Домофон не работает"`
+	IdempotencyKey string `json:"-"`
 }
 
 type UpdateStatusInput struct {

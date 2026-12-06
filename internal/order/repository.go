@@ -45,3 +45,13 @@ type Repository interface {
 	DropRelease(ctx context.Context, reservationID string) error
 	BoughtCartItems(ctx context.Context, customerID int64) ([]CartItem, error)
 }
+
+// AddressBook keeps the delivery addresses of customers. Every operation
+// works only with the addresses of the given customer. Add returns
+// ErrTooManyAddresses when the customer already has MaxAddresses of them.
+type AddressBook interface {
+	Add(ctx context.Context, customerID int64, value Address) (Address, error)
+	Get(ctx context.Context, customerID, id int64) (Address, error)
+	List(ctx context.Context, customerID int64) ([]Address, error)
+	Delete(ctx context.Context, customerID, id int64) error
+}

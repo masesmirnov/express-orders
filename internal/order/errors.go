@@ -17,4 +17,7 @@ var (
 	ErrCheckoutUnavailable     = errors.New("checkout is temporarily unavailable")
 	ErrDuplicateRequest        = errors.New("request with this idempotency key was already processed")
 	ErrInvalidIdempotencyKey   = errors.New("invalid idempotency key")
+	ErrInvalidAddress          = errors.New("invalid address")
+	ErrAddressNotFound         = errors.New("address not found")
+	ErrTooManyAddresses        = errors.New("address book is full")
 )

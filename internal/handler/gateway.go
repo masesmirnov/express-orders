@@ -158,8 +158,10 @@ type cartItemResponse struct {
 }
 
 type cartResponse struct {
-	Items      []cartItemResponse `json:"items"`
-	TotalPrice int64              `json:"total_price" example:"17980"`
+	Items            []cartItemResponse `json:"items"`
+	TotalPrice       int64              `json:"total_price" example:"17980"`
+	DeliveryPrice    int64              `json:"delivery_price" example:"9900"`
+	FreeDeliveryFrom int64              `json:"free_delivery_from" example:"150000"`
 }
 
 type cartQuantityRequest struct {
@@ -338,7 +340,7 @@ func (h *gatewayHandler) writeCart(w http.ResponseWriter, r *http.Request, items
 		}
 	}
 
-	response := cartResponse{Items: make([]cartItemResponse, 0, len(items))}
+	response := cartResponse{Items: make([]cartItemResponse, 0, len(items)), FreeDeliveryFrom: order.FreeDeliveryFrom}
 	for _, item := range items {
 		product, exists := found[item.ProductID]
 		line := cartItemResponse{
@@ -354,6 +356,7 @@ func (h *gatewayHandler) writeCart(w http.ResponseWriter, r *http.Request, items
 		response.Items = append(response.Items, line)
 		response.TotalPrice += line.Subtotal
 	}
+	response.DeliveryPrice = order.DeliveryPrice(response.TotalPrice)
 	writeJSON(w, http.StatusOK, response)
 }
 

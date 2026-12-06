@@ -89,6 +89,12 @@ definitions:
     type: object
   handler.cartResponse:
     properties:
+      delivery_price:
+        example: 9900
+        type: integer
+      free_delivery_from:
+        example: 150000
+        type: integer
       items:
         items:
           $ref: '#/definitions/handler.cartItemResponse'
@@ -127,12 +133,54 @@ definitions:
         example: ok
         type: string
     type: object
+  order.Address:
+    properties:
+      entrance:
+        example: "2"
+        type: string
+      floor:
+        example: "5"
+        type: string
+      id:
+        example: 1
+        type: integer
+      label:
+        example: Дом
+        type: string
+      line:
+        example: Лесная улица, 7, кв. 41
+        type: string
+    type: object
+  order.CheckoutInput:
+    properties:
+      address_id:
+        example: 1
+        type: integer
+      comment:
+        example: Домофон не работает
+        type: string
+    type: object
   order.CreateOrderInput:
     properties:
       items:
         items:
           $ref: '#/definitions/order.NewItem'
         type: array
+    type: object
+  order.Delivery:
+    properties:
+      address:
+        example: Лесная улица, 7, кв. 41
+        type: string
+      comment:
+        example: Домофон не работает
+        type: string
+      entrance:
+        example: "2"
+        type: string
+      floor:
+        example: "5"
+        type: string
     type: object
   order.Item:
     properties:
@@ -168,6 +216,11 @@ definitions:
         type: string
       customer_id:
         example: 1
+        type: integer
+      delivery:
+        $ref: '#/definitions/order.Delivery'
+      delivery_price:
+        example: 0
         type: integer
       id:
         example: 1
@@ -221,6 +274,101 @@ info:
   title: Экспресс-заказы
   version: "1.0"
 paths:
+  /api/v1/addresses:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/order.Address'
+            type: array
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Адреса доставки покупателя
+      tags:
+      - addresses
+    post:
+      consumes:
+      - application/json
+      description: У покупателя может быть не больше 10 адресов.
+      parameters:
+      - description: Адрес, id в запросе не учитывается
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/order.Address'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/order.Address'
+        "400":
+          description: Некорректный JSON или невалидный адрес
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "409":
+          description: Адресов уже 10
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Добавить адрес доставки
+      tags:
+      - addresses
+  /api/v1/addresses/{id}:
+    delete:
+      parameters:
+      - description: Идентификатор адреса
+        in: path
+        name: id
+        required: true
+        type: integer
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Некорректный идентификатор
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "404":
+          description: Адрес не найден
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Удалить адрес доставки
+      tags:
+      - addresses
   /api/v1/auth/login:
     post:
       consumes:
@@ -764,9 +912,18 @@ paths:
       - orders
   /api/v1/orders/checkout:
     post:
+      consumes:
+      - application/json
       description: Берёт корзину покупателя, резервирует товары в каталоге, создаёт
         заказ с названиями и ценами на момент резерва и убирает купленное из корзины.
+        Адрес берётся из адресной книги и запоминается в заказе, доставка бесплатна
+        от 1500 ₽. Тело запроса можно не присылать.
       parameters:
+      - description: Адрес из адресной книги и комментарий курьеру
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/order.CheckoutInput'
       - description: 'Ключ запроса: повтор с тем же ключом вернёт уже созданный заказ'
         in: header
         name: Idempotency-Key
@@ -779,11 +936,16 @@ paths:
           schema:
             $ref: '#/definitions/order.Order'
         "400":
-          description: Корзина пуста или Idempotency-Key длиннее 128 символов
+          description: Корзина пуста, некорректный JSON, комментарий длиннее 300 символов
+            или Idempotency-Key длиннее 128 символов
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
         "401":
           description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "404":
+          description: Адрес не найден
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
         "409":

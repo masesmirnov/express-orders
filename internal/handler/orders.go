@@ -56,20 +56,32 @@ func (h *ordersHandler) createOrder(w http.ResponseWriter, r *http.Request) {
 // checkoutOrder godoc
 //
 //	@Summary		Оформить заказ из корзины
-//	@Description	Берёт корзину покупателя, резервирует товары в каталоге, создаёт заказ с названиями и ценами на момент резерва и убирает купленное из корзины.
+//	@Description	Берёт корзину покупателя, резервирует товары в каталоге, создаёт заказ с названиями и ценами на момент резерва и убирает купленное из корзины. Адрес берётся из адресной книги и запоминается в заказе, доставка бесплатна от 1500 ₽. Тело запроса можно не присылать.
 //	@Tags			orders
+//	@Accept			json
 //	@Produce		json
 //	@Security		BearerAuth
+//	@Param			request	body	order.CheckoutInput	false	"Адрес из адресной книги и комментарий курьеру"
 //	@Param	Idempotency-Key	header	string	false	"Ключ запроса: повтор с тем же ключом вернёт уже созданный заказ"
 //	@Success		201	{object}	order.Order
-//	@Failure		400	{object}	ErrorResponse	"Корзина пуста или Idempotency-Key длиннее 128 символов"
+//	@Failure		400	{object}	ErrorResponse	"Корзина пуста, некорректный JSON, комментарий длиннее 300 символов или Idempotency-Key длиннее 128 символов"
 //	@Failure		401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
+//	@Failure		404	{object}	ErrorResponse	"Адрес не найден"
 //	@Failure		409	{object}	ErrorResponse	"Товара не хватает, он снят с продажи или оформление шло дольше срока резерва"
 //	@Failure		503	{object}	ErrorResponse	"Каталог или корзина недоступны"
 //	@Failure		504	{object}	ErrorResponse	"Запрос не уложился в срок"
 //	@Router			/api/v1/orders/checkout [post]
 func (h *ordersHandler) checkoutOrder(w http.ResponseWriter, r *http.Request) {
-	created, err := h.orders.Checkout(r.Context(), actorFrom(r.Context()), r.Header.Get(idempotencyKeyHeader))
+	var input order.CheckoutInput
+	if r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &input); err != nil {
+			h.writeError(w, r, err)
+			return
+		}
+	}
+
+	input.IdempotencyKey = r.Header.Get(idempotencyKeyHeader)
+	created, err := h.orders.Checkout(r.Context(), actorFrom(r.Context()), input)
 	if err != nil {
 		h.writeError(w, r, err)
 		return

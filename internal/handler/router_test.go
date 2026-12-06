@@ -49,6 +49,7 @@ func bearer(t *testing.T, userID int64, role auth.Role) string {
 func routerWith(orders *service.OrderService, pinger handler.Pinger, logger *slog.Logger, timeout time.Duration) http.Handler {
 	return handler.NewRouter(handler.Dependencies{
 		Orders:         orders,
+		Addresses:      service.NewAddressService(memory.NewAddressRepository()),
 		Auth:           auth.NewService(memory.NewUserRepository(), tokens),
 		Tokens:         tokens,
 		Storage:        pinger,
