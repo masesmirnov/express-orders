@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,20 +22,16 @@ var errEventsUnavailable = errors.New("event feed is not configured")
 // streamEvents godoc
 //
 //	@Summary		Живая лента событий о заказах
-//	@Description	Поток Server-Sent Events: каждое сообщение это событие заказа из Kafka. Соединение держится открытым, раз в 15 секунд приходит комментарий для проверки связи.
+//	@Description	Поток Server-Sent Events: каждое сообщение это событие заказа из Kafka. Оператор видит события всех заказов, покупатель только своих. Соединение держится открытым, раз в 15 секунд приходит комментарий для проверки связи.
 //	@Tags			events
 //	@Produce		text/event-stream
 //	@Security		BearerAuth
 //	@Success		200	{string}	string	"data: {событие}"
 //	@Failure		401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
-//	@Failure		403	{object}	ErrorResponse	"Лента доступна только оператору"
 //	@Failure		503	{object}	ErrorResponse	"Шлюз запущен без Kafka"
 //	@Router			/api/v1/events/stream [get]
 func (h *gatewayHandler) streamEvents(w http.ResponseWriter, r *http.Request) {
-	if !actorFrom(r.Context()).Operator {
-		h.writeError(w, r, fmt.Errorf("%w: only an operator can watch the event feed", order.ErrForbidden))
-		return
-	}
+	actor := actorFrom(r.Context())
 	if h.events == nil {
 		h.writeError(w, r, errEventsUnavailable)
 		return
@@ -65,6 +62,12 @@ func (h *gatewayHandler) streamEvents(w http.ResponseWriter, r *http.Request) {
 		case payload, open := <-events:
 			if !open {
 				return
+			}
+			if !actor.Operator {
+				var event order.Event
+				if err := json.Unmarshal(payload, &event); err != nil || event.CustomerID != actor.UserID {
+					continue
+				}
 			}
 			message = fmt.Sprintf("data: %s\n\n", payload)
 		case <-heartbeat.C:

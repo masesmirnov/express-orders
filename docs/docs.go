@@ -420,7 +420,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Поток Server-Sent Events: каждое сообщение это событие заказа из Kafka. Соединение держится открытым, раз в 15 секунд приходит комментарий для проверки связи.",
+                "description": "Поток Server-Sent Events: каждое сообщение это событие заказа из Kafka. Оператор видит события всех заказов, покупатель только своих. Соединение держится открытым, раз в 15 секунд приходит комментарий для проверки связи.",
                 "produces": [
                     "text/event-stream"
                 ],
@@ -437,12 +437,6 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Нет токена, он повреждён или просрочен",
-                        "schema": {
-                            "$ref": "#/definitions/handler.ErrorResponse"
-                        }
-                    },
-                    "403": {
-                        "description": "Лента доступна только оператору",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
