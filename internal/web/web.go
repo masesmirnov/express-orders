@@ -9,7 +9,7 @@ import (
 //go:embed static
 var files embed.FS
 
-const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-src 'self' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 // Handler serves the storefront and the operator console. The pages are built
 // into the binary, so the gateway needs no files next to it.

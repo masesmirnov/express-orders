@@ -7,7 +7,6 @@
   --accent: #c6e84f;
   --on-accent: #1e1e1e;
   --danger: #b3261e;
-  --warning: #8a5a00;
   --radius: 10px;
   font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: 16px;
@@ -23,7 +22,6 @@
     --muted: #a8a8a8;
     --line: #454545;
     --danger: #ff8a80;
-    --warning: #f0c060;
     color-scheme: dark;
   }
 }
@@ -163,66 +161,6 @@ h2 {
   top: 16px;
 }
 
-.products {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 12px;
-}
-
-.product {
-  background: var(--surface);
-  border-radius: var(--radius);
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 150px;
-}
-
-.product .name {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.product .price {
-  font-size: 22px;
-  font-weight: 700;
-  margin-top: auto;
-}
-
-.product .row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.stepper {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.stepper button {
-  border: 0;
-  background: none;
-  width: 36px;
-  height: 38px;
-  cursor: pointer;
-  font-size: 18px;
-}
-
-.stepper button:hover { background: var(--page); }
-.stepper button:disabled { opacity: 0.35; cursor: default; background: none; }
-
-.stepper span {
-  min-width: 28px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
 .lines {
   list-style: none;
   margin: 0;
@@ -238,31 +176,6 @@ h2 {
 }
 
 .lines li:last-child { border-bottom: 0; }
-
-.lines .problem {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  font-size: 14px;
-}
-
-.lines .problem .button.plain { padding: 0; }
-
-.note {
-  color: var(--muted);
-  font-size: 14px;
-  margin: 0 0 12px;
-}
-
-.total {
-  display: flex;
-  justify-content: space-between;
-  font-size: 20px;
-  font-weight: 700;
-  margin: 12px 0 16px;
-}
-
-.wide { width: 100%; }
 
 table {
   width: 100%;
@@ -359,11 +272,7 @@ select:hover { border-color: var(--ink); }
   margin: 0 0 16px;
 }
 
-.message.good { border-left-color: var(--accent); }
-
 .status-cancelled { color: var(--muted); }
-.low { color: var(--warning); }
-
 .feed {
   list-style: none;
   margin: 0;

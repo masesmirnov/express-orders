@@ -1,16 +1,94 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light dark">
-  <title>Экспресс-заказы</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23c6e84f'/%3E%3Cpath d='M9 12h14l-1.5 11h-11z' fill='none' stroke='%231e1e1e' stroke-width='2.5' stroke-linejoin='round'/%3E%3Cpath d='M13 12v-1a3 3 0 0 1 6 0v1' fill='none' stroke='%231e1e1e' stroke-width='2.5'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="/assets/styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Полка: продукты со склада на Лесной за 15 минут</title>
+<meta name="description" content="Полка привозит продукты со склада на Лесной: восемь рядов, собственная упаковка, заказ собирается на глазах.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23244fb0'/%3E%3Cpath d='M7 21h18' stroke='%23f5d33a' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M10 19v-7h5v7zM17 19V9h5v10z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/fira-sans-extra-condensed@5.3.1/800.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource-variable/golos-text@5.3.1/wght.css">
+<link rel="stylesheet" href="/assets/shop.css">
 </head>
 <body>
-  <div id="app"></div>
-  <noscript>Для работы витрины нужен JavaScript. API доступен без него: <a href="/swagger/index.html">документация</a>.</noscript>
-  <script type="module" src="/assets/app.js"></script>
+<a class="skip" href="#shelves">К полкам</a>
+<header class="top">
+  <div class="container top-row">
+    <a class="wordmark" href="#top" aria-label="Полка, наверх">полка</a>
+    <label class="addr" id="addrbox" hidden>
+      <span class="visually-hidden">Куда везём</span>
+      <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s6-5.2 6-10a6 6 0 0 0-12 0c0 4.8 6 10 6 10z"/><path d="M8 8h4"/></svg>
+      <select id="addr" name="address" autocomplete="off"></select>
+      <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg>
+    </label>
+    <form class="search" role="search" id="search">
+      <label class="visually-hidden" for="q">Поиск по полкам</label>
+      <svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4"/></svg>
+      <input id="q" name="q" type="search" placeholder="Найти на полках" autocomplete="off" enterkeyhint="search">
+    </form>
+    <a class="toplink" href="#/orders">Заказы</a>
+    <a class="toplink acct" id="acct" href="#/account"><svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="7" r="3.5"/><path d="M3.5 17a6.5 6.5 0 0 1 13 0"/></svg><span id="acctname"></span></a>
+    <button class="btn" type="button" id="bagbtn" aria-haspopup="dialog">Пакет <span class="count" id="count" hidden></span></button>
+  </div>
+  <div class="container"><p class="alert" id="alert" role="alert" hidden></p></div>
+</header>
+
+<main id="top">
+  <div id="home">
+  <section class="hero">
+    <div class="container lead">
+      <h1>С полки до двери <br>за 15 минут</h1>
+      <div class="say">
+        <p>Склад на Лесной собирает пакет за пять минут, остальное время едет курьер.</p>
+        <a class="btn btn-primary" href="#shelves">Собрать пакет</a>
+      </div>
+    </div>
+    <div class="container still" id="heroshelf" role="img" aria-label="Товары Полки на первой полке: масло, сыр, молоко, бананы, мёд, чипсы, яйца и квас"></div>
+  </section>
+
+  <nav class="aisles" aria-label="Ряды склада">
+    <div class="container aisles-row" id="tabs"></div>
+  </nav>
+
+  <div id="shelves"></div>
+  <noscript><p class="container">Полки расставляет скрипт. Включите JavaScript, и товары встанут на место. API работает и без него: <a href="/swagger/index.html">документация</a>.</p></noscript>
+
+  <section class="orders" id="orders" hidden>
+    <div class="container"><h2>Ваши пакеты</h2></div>
+    <ul class="container shelf" id="ordershelf"></ul>
+  </section>
+  </div>
+  <div class="view" id="view" hidden></div>
+</main>
+
+<footer class="foot">
+  <div class="container foot-in">
+    <span class="wordmark" aria-hidden="true">полка</span>
+    <small>Учебный проект курса «Разработка на Go»: товары нарисованы, склад и курьеры условные, заказы настоящие. <a href="/swagger/index.html">Документация API</a>, <a href="/console/">консоль оператора</a>.</small>
+  </div>
+</footer>
+
+<div class="dock container" id="dock" hidden>
+  <div class="dock-in">
+    <div class="dock-pics" id="dockpics" aria-hidden="true"></div>
+    <div class="dock-free"><span id="dockfree"></span><progress id="dockbar" max="100" value="0" aria-label="До бесплатной доставки"></progress></div>
+    <span class="dock-sum" id="docksum"></span>
+    <button class="btn btn-primary" type="button" id="dockgo">Оформить</button>
+  </div>
+</div>
+
+<dialog class="sheet" id="sheet" aria-labelledby="sheet-h">
+  <div class="sheet-in">
+    <div class="sheet-head">
+      <h2 id="sheet-h">Пакет</h2>
+      <button class="sq" type="button" id="sheetclose" aria-label="Закрыть пакет"><svg class="ic" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+    </div>
+    <div class="sheet-bag" id="sheetbag"></div>
+    <div class="sheet-body" id="sheetbody"></div>
+    <div class="sheet-foot" id="sheetfoot"></div>
+  </div>
+</dialog>
+<script type="module" src="/assets/shop.js"></script>
 </body>
 </html>

@@ -80,6 +80,7 @@ func NewGatewayRouter(deps GatewayDependencies) http.Handler {
 	router.Get("/health", h.health)
 	router.Get("/ready", h.ready)
 	router.Get("/", deps.Pages.ServeHTTP)
+	router.Get("/console/", deps.Pages.ServeHTTP)
 	router.Get("/assets/*", deps.Pages.ServeHTTP)
 	router.With(h.authenticate).Get(eventsStreamPath, h.streamEvents)
 	router.Group(func(r chi.Router) {

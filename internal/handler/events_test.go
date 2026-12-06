@@ -115,9 +115,15 @@ func TestGateway_ServesPages(t *testing.T) {
 	page := doAs(t, gateway, "", http.MethodGet, "/", "")
 	require.Equal(t, http.StatusOK, page.Code)
 	assert.Contains(t, page.Header().Get("Content-Type"), "text/html")
-	assert.Contains(t, page.Body.String(), "Экспресс-заказы")
+	assert.Contains(t, page.Body.String(), "/assets/shop.js")
 
-	script := doAs(t, gateway, "", http.MethodGet, "/assets/app.js", "")
-	require.Equal(t, http.StatusOK, script.Code)
-	assert.Contains(t, script.Header().Get("Content-Type"), "javascript")
+	console := doAs(t, gateway, "", http.MethodGet, "/console/", "")
+	require.Equal(t, http.StatusOK, console.Code)
+	assert.Contains(t, console.Body.String(), "/assets/console.js")
+
+	for _, path := range []string{"/assets/shop.js", "/assets/pictures.js", "/assets/console.js"} {
+		script := doAs(t, gateway, "", http.MethodGet, path, "")
+		require.Equal(t, http.StatusOK, script.Code)
+		assert.Contains(t, script.Header().Get("Content-Type"), "javascript")
+	}
 }
