@@ -142,7 +142,7 @@ func (h *ordersHandler) getOrder(w http.ResponseWriter, r *http.Request) {
 // updateOrderStatus godoc
 //
 //	@Summary		Изменить статус заказа
-//	@Description	Допустимые переходы: new → processing, new → cancelled, processing → completed, processing → cancelled.
+//	@Description	Допустимые переходы: new → processing, new → cancelled, processing → completed, processing → cancelled. Покупатель может только отменить свой заказ.
 //	@Tags			orders
 //	@Accept			json
 //	@Produce		json
@@ -157,7 +157,7 @@ func (h *ordersHandler) getOrder(w http.ResponseWriter, r *http.Request) {
 //	@Failure		504		{object}	ErrorResponse	"Запрос не уложился в срок"
 //	@Security		BearerAuth
 //	@Failure		401	{object}	ErrorResponse	"Нет токена, он повреждён или просрочен"
-//	@Failure		403	{object}	ErrorResponse	"Статус меняет только оператор"
+//	@Failure		403	{object}	ErrorResponse	"Покупатель может только отменить заказ"
 //	@Router			/api/v1/orders/{id}/status [patch]
 func (h *ordersHandler) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 	id, err := orderID(r)

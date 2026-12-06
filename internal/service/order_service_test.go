@@ -564,13 +564,20 @@ func TestOrderService_AccessRules(t *testing.T) {
 		require.ErrorIs(t, err, order.ErrOrderNotFound)
 	})
 
-	t.Run("customer cannot change the status", func(t *testing.T) {
-		_, err := svc.UpdateStatus(context.Background(), customer, created.ID, order.StatusCancelled)
+	t.Run("customer can only cancel the own order", func(t *testing.T) {
+		_, err := svc.UpdateStatus(context.Background(), customer, created.ID, order.StatusProcessing)
 		require.ErrorIs(t, err, order.ErrForbidden)
+
+		_, err = svc.UpdateStatus(context.Background(), stranger, created.ID, order.StatusCancelled)
+		require.ErrorIs(t, err, order.ErrOrderNotFound)
 
 		stored, err := svc.GetByID(context.Background(), operator, created.ID)
 		require.NoError(t, err)
 		assert.Equal(t, order.StatusNew, stored.Status)
+
+		cancelled, err := svc.UpdateStatus(context.Background(), customer, created.ID, order.StatusCancelled)
+		require.NoError(t, err)
+		assert.Equal(t, order.StatusCancelled, cancelled.Status)
 	})
 
 	t.Run("customer lists only own orders", func(t *testing.T) {

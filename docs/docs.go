@@ -819,7 +819,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Допустимые переходы: new → processing, new → cancelled, processing → completed, processing → cancelled.",
+                "description": "Допустимые переходы: new → processing, new → cancelled, processing → completed, processing → cancelled. Покупатель может только отменить свой заказ.",
                 "consumes": [
                     "application/json"
                 ],
@@ -868,7 +868,7 @@ const docTemplate = `{
                         }
                     },
                     "403": {
-                        "description": "Статус меняет только оператор",
+                        "description": "Покупатель может только отменить заказ",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }

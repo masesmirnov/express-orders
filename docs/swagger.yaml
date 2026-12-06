@@ -707,7 +707,8 @@ paths:
       consumes:
       - application/json
       description: 'Допустимые переходы: new → processing, new → cancelled, processing
-        → completed, processing → cancelled.'
+        → completed, processing → cancelled. Покупатель может только отменить свой
+        заказ.'
       parameters:
       - description: Идентификатор заказа
         in: path
@@ -736,7 +737,7 @@ paths:
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
         "403":
-          description: Статус меняет только оператор
+          description: Покупатель может только отменить заказ
           schema:
             $ref: '#/definitions/handler.ErrorResponse'
         "404":

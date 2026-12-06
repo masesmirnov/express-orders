@@ -561,7 +561,9 @@ func TestAuthorization(t *testing.T) {
 		{name: "another customer does not see the order", authorization: boris, method: http.MethodGet, path: "/api/v1/orders/1", wantStatus: http.StatusNotFound, wantCode: "ORDER_NOT_FOUND"},
 		{name: "another customer does not see the history", authorization: boris, method: http.MethodGet, path: "/api/v1/orders/1/history", wantStatus: http.StatusNotFound, wantCode: "ORDER_NOT_FOUND"},
 		{name: "operator reads any order", authorization: operator, method: http.MethodGet, path: "/api/v1/orders/1", wantStatus: http.StatusOK},
-		{name: "customer cannot change the status", authorization: anna, method: http.MethodPatch, path: "/api/v1/orders/1/status", body: `{"status":"cancelled"}`, wantStatus: http.StatusForbidden, wantCode: "FORBIDDEN"},
+		{name: "customer cannot move the order forward", authorization: anna, method: http.MethodPatch, path: "/api/v1/orders/1/status", body: `{"status":"processing"}`, wantStatus: http.StatusForbidden, wantCode: "FORBIDDEN"},
+		{name: "another customer cannot cancel the order", authorization: boris, method: http.MethodPatch, path: "/api/v1/orders/1/status", body: `{"status":"cancelled"}`, wantStatus: http.StatusNotFound, wantCode: "ORDER_NOT_FOUND"},
+		{name: "owner cancels the order", authorization: anna, method: http.MethodPatch, path: "/api/v1/orders/1/status", body: `{"status":"cancelled"}`, wantStatus: http.StatusOK},
 	}
 
 	for _, tt := range tests {

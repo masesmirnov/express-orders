@@ -187,14 +187,17 @@ func (s *OrderService) List(ctx context.Context, actor order.Actor, filter order
 }
 
 func (s *OrderService) UpdateStatus(ctx context.Context, actor order.Actor, id int64, status order.Status) (order.Order, error) {
-	if !actor.Operator {
-		return order.Order{}, fmt.Errorf("%w: only an operator can change the order status", order.ErrForbidden)
+	if !actor.Operator && status != order.StatusCancelled {
+		return order.Order{}, fmt.Errorf("%w: a customer can only cancel the order", order.ErrForbidden)
 	}
 
 	for range statusUpdateAttempts {
 		current, err := s.repository.GetByID(ctx, id)
 		if err != nil {
 			return order.Order{}, fmt.Errorf("get order %d: %w", id, err)
+		}
+		if !actor.CanSee(&current) {
+			return order.Order{}, fmt.Errorf("get order %d: %w", id, order.ErrOrderNotFound)
 		}
 		if err := current.ChangeStatus(status, now()); err != nil {
 			return order.Order{}, err
