@@ -21,7 +21,7 @@ func NewProductRepository(pool *pgxpool.Pool) *ProductRepository {
 
 func (r *ProductRepository) List(ctx context.Context, limit, offset int) ([]catalog.Product, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, name, price, stock
+		`SELECT id, name, price, stock, category, image, weight
 		 FROM products
 		 ORDER BY id
 		 LIMIT $1 OFFSET $2`,
@@ -35,7 +35,7 @@ func (r *ProductRepository) List(ctx context.Context, limit, offset int) ([]cata
 
 func (r *ProductRepository) GetByIDs(ctx context.Context, ids []int64) ([]catalog.Product, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id, name, price, stock
+		`SELECT id, name, price, stock, category, image, weight
 		 FROM products
 		 WHERE id = ANY($1)
 		 ORDER BY id`,
@@ -211,7 +211,7 @@ func (r *ProductRepository) reserveFailure(ctx context.Context, tx pgx.Tx, produ
 func collectProducts(rows pgx.Rows) ([]catalog.Product, error) {
 	products, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (catalog.Product, error) {
 		var product catalog.Product
-		err := row.Scan(&product.ID, &product.Name, &product.Price, &product.Stock)
+		err := row.Scan(&product.ID, &product.Name, &product.Price, &product.Stock, &product.Category, &product.Image, &product.Weight)
 		return product, err
 	})
 	if err != nil {

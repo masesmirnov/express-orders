@@ -59,8 +59,11 @@ definitions:
       available:
         example: true
         type: boolean
+      image:
+        example: milk
+        type: string
       name:
-        example: Молоко 3,2% 930 мл
+        example: Молоко 3,2%
         type: string
       price:
         example: 8990
@@ -74,6 +77,9 @@ definitions:
       subtotal:
         example: 17980
         type: integer
+      weight:
+        example: 930 мл
+        type: string
     type: object
   handler.cartQuantityRequest:
     properties:
@@ -93,11 +99,17 @@ definitions:
     type: object
   handler.productResponse:
     properties:
+      category:
+        example: dairy
+        type: string
       id:
         example: 1
         type: integer
+      image:
+        example: milk
+        type: string
       name:
-        example: Молоко 3,2% 930 мл
+        example: Молоко 3,2%
         type: string
       price:
         example: 8990
@@ -105,6 +117,9 @@ definitions:
       stock:
         example: 40
         type: integer
+      weight:
+        example: 930 мл
+        type: string
     type: object
   handler.statusResponse:
     properties:

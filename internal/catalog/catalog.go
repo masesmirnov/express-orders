@@ -27,10 +27,13 @@ var (
 )
 
 type Product struct {
-	ID    int64
-	Name  string
-	Price int64
-	Stock int32
+	ID       int64
+	Name     string
+	Price    int64
+	Stock    int32
+	Category string
+	Image    string
+	Weight   string
 }
 
 type StockItem struct {

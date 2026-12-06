@@ -137,15 +137,20 @@ func NewOrdersProxy(target *url.URL, logger *slog.Logger) http.Handler {
 }
 
 type productResponse struct {
-	ID    int64  `json:"id" example:"1"`
-	Name  string `json:"name" example:"Молоко 3,2% 930 мл"`
-	Price int64  `json:"price" example:"8990"`
-	Stock int32  `json:"stock" example:"40"`
+	ID       int64  `json:"id" example:"1"`
+	Name     string `json:"name" example:"Молоко 3,2%"`
+	Price    int64  `json:"price" example:"8990"`
+	Stock    int32  `json:"stock" example:"40"`
+	Category string `json:"category" example:"dairy"`
+	Image    string `json:"image" example:"milk"`
+	Weight   string `json:"weight" example:"930 мл"`
 }
 
 type cartItemResponse struct {
 	ProductID int64  `json:"product_id" example:"1"`
-	Name      string `json:"name" example:"Молоко 3,2% 930 мл"`
+	Name      string `json:"name" example:"Молоко 3,2%"`
+	Image     string `json:"image" example:"milk"`
+	Weight    string `json:"weight" example:"930 мл"`
 	Price     int64  `json:"price" example:"8990"`
 	Quantity  int    `json:"quantity" example:"2"`
 	Subtotal  int64  `json:"subtotal" example:"17980"`
@@ -339,6 +344,8 @@ func (h *gatewayHandler) writeCart(w http.ResponseWriter, r *http.Request, items
 		line := cartItemResponse{
 			ProductID: item.ProductID,
 			Name:      product.Name,
+			Image:     product.Image,
+			Weight:    product.Weight,
 			Price:     product.Price,
 			Quantity:  item.Quantity,
 			Subtotal:  product.Price * int64(item.Quantity),

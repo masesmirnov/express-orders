@@ -67,10 +67,13 @@ func productsToProto(products []catalog.Product) []*catalogv1.Product {
 	converted := make([]*catalogv1.Product, 0, len(products))
 	for _, product := range products {
 		converted = append(converted, &catalogv1.Product{
-			Id:    product.ID,
-			Name:  product.Name,
-			Price: product.Price,
-			Stock: product.Stock,
+			Id:       product.ID,
+			Name:     product.Name,
+			Price:    product.Price,
+			Stock:    product.Stock,
+			Category: product.Category,
+			Image:    product.Image,
+			Weight:   product.Weight,
 		})
 	}
 	return converted

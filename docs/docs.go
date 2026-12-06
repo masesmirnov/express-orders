@@ -1040,9 +1040,13 @@ const docTemplate = `{
                     "type": "boolean",
                     "example": true
                 },
+                "image": {
+                    "type": "string",
+                    "example": "milk"
+                },
                 "name": {
                     "type": "string",
-                    "example": "Молоко 3,2% 930 мл"
+                    "example": "Молоко 3,2%"
                 },
                 "price": {
                     "type": "integer",
@@ -1059,6 +1063,10 @@ const docTemplate = `{
                 "subtotal": {
                     "type": "integer",
                     "example": 17980
+                },
+                "weight": {
+                    "type": "string",
+                    "example": "930 мл"
                 }
             }
         },
@@ -1089,13 +1097,21 @@ const docTemplate = `{
         "handler.productResponse": {
             "type": "object",
             "properties": {
+                "category": {
+                    "type": "string",
+                    "example": "dairy"
+                },
                 "id": {
                     "type": "integer",
                     "example": 1
                 },
+                "image": {
+                    "type": "string",
+                    "example": "milk"
+                },
                 "name": {
                     "type": "string",
-                    "example": "Молоко 3,2% 930 мл"
+                    "example": "Молоко 3,2%"
                 },
                 "price": {
                     "type": "integer",
@@ -1104,6 +1120,10 @@ const docTemplate = `{
                 "stock": {
                     "type": "integer",
                     "example": 40
+                },
+                "weight": {
+                    "type": "string",
+                    "example": "930 мл"
                 }
             }
         },

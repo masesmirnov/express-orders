@@ -66,10 +66,13 @@ func products(items []*catalogv1.Product) []catalog.Product {
 	converted := make([]catalog.Product, 0, len(items))
 	for _, item := range items {
 		converted = append(converted, catalog.Product{
-			ID:    item.GetId(),
-			Name:  item.GetName(),
-			Price: item.GetPrice(),
-			Stock: item.GetStock(),
+			ID:       item.GetId(),
+			Name:     item.GetName(),
+			Price:    item.GetPrice(),
+			Stock:    item.GetStock(),
+			Category: item.GetCategory(),
+			Image:    item.GetImage(),
+			Weight:   item.GetWeight(),
 		})
 	}
 	return converted

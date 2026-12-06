@@ -28,6 +28,12 @@ message Product {
   // Price in minimal currency units, for example kopecks.
   int64 price = 3;
   int32 stock = 4;
+  // Category is the aisle of the storefront the product stands in.
+  string category = 5;
+  // Image names the drawing of the product in the storefront.
+  string image = 6;
+  // Weight is the size of one unit as printed on the pack, for example "930 мл".
+  string weight = 7;
 }
 
 message ListProductsRequest {
