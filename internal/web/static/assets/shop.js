@@ -10,7 +10,6 @@ const AISLES = [
   { category: 'drinks', title: 'Напитки', nav: 'Напитки' },
   { category: 'sweets', title: 'Сладкое и снеки', nav: 'Сладкое' },
 ];
-const HERO = ['olive-oil', 'cheese', 'milk', 'bananas', 'honey', 'chips', 'eggs', 'kvass'];
 const HOME_TITLE = document.title;
 const CATALOG_PAGE = 200;
 const ORDERS_PAGE = 200;
@@ -756,7 +755,6 @@ $('sheetclose').addEventListener('click', () => $('sheet').close());
 $('sheet').addEventListener('click', (event) => { if (event.target === $('sheet')) $('sheet').close(); });
 
 document.documentElement.classList.add('js');
-mount($('heroshelf'), HERO.map(picture).join(''));
 drawOrders();
 drawBag();
 attempt(async () => {
