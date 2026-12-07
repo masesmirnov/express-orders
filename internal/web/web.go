@@ -2,6 +2,7 @@ package web
 
 import (
 	"embed"
+	"encoding/json"
 	"io/fs"
 	"net/http"
 )
@@ -13,12 +14,16 @@ const contentSecurityPolicy = "default-src 'self'; img-src 'self' data:; style-s
 
 // Handler serves the storefront and the operator console. The pages are built
 // into the binary, so the gateway needs no files next to it.
-func Handler() http.Handler {
+func Handler(mapsKey, suggestKey string) http.Handler {
 	static, err := fs.Sub(files, "static")
 	if err != nil {
 		panic(err)
 	}
 	server := http.FileServerFS(static)
+	maps, err := json.Marshal(map[string]string{"key": mapsKey, "suggest": suggestKey})
+	if err != nil {
+		panic(err)
+	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
@@ -26,6 +31,11 @@ func Handler() http.Handler {
 		header.Set("Content-Security-Policy", contentSecurityPolicy)
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "no-referrer")
+		if r.URL.Path == "/assets/maps.json" {
+			header.Set("Content-Type", "application/json")
+			_, _ = w.Write(maps)
+			return
+		}
 		server.ServeHTTP(w, r)
 	})
 }

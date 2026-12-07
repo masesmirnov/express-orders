@@ -94,7 +94,7 @@ func TestGateway_EventFeedIsOffWithoutBroker(t *testing.T) {
 	gateway := handler.NewGatewayRouter(handler.GatewayDependencies{
 		Tokens:         tokens,
 		Orders:         http.NotFoundHandler(),
-		Pages:          web.Handler(),
+		Pages:          web.Handler("", ""),
 		Backends:       storage{},
 		Logger:         slog.New(slog.NewJSONHandler(io.Discard, nil)),
 		Metrics:        prometheus.NewRegistry(),

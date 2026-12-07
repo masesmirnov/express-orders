@@ -331,6 +331,7 @@ go run ./cmd/migrate -service cart -down
 | `OUTBOX_INTERVAL` | `1s` | orders | Как часто обработчик проверяет `outbox`, когда очередь пуста |
 | `KAFKA_BROKERS` | пусто | orders, gateway | Адреса Kafka через запятую. Без них сервис заказов пишет события в лог, а шлюз не отдаёт ленту событий |
 | `KAFKA_TOPIC` | `orders.events` | orders, gateway | Топик событий о заказах |
+| `YANDEX_MAPS_KEY`, `YANDEX_SUGGEST_KEY` | пусто | gateway | Ключи JavaScript API и Геосаджеста Яндекс Карт для карты в форме адреса. Без них форма адреса работает без карты |
 | `SHUTDOWN_TIMEOUT` | `10s` | все | Сколько ждать активные запросы при остановке, должен быть больше `REQUEST_TIMEOUT` |
 | `LOG_LEVEL` | `info` | все | debug, info, warn, error |
 
