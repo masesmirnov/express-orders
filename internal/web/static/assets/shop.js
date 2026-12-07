@@ -524,12 +524,12 @@ const addressFields = `<div class="field"><label for="line">Улица, дом, 
 
 function authView(mode, title, lede) {
   const reg = mode === 'register';
-  return head(title || (reg ? 'Регистрация' : 'Вход'), lede) + `<div class="container"><form class="form" id="auth" data-mode="${mode}" novalidate>
+  return '<div class="auth">' + head(title || (reg ? 'Регистрация' : 'Вход'), lede) + `<div class="container"><form class="form" id="auth" data-mode="${mode}" novalidate>
     <div class="field"><label for="login">Логин</label><input id="login" name="login" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="${reg ? 'login-hint ' : ''}login-err">${reg ? '<p class="hint" id="login-hint">От 3 до 64 символов</p>' : ''}<p class="err" id="login-err" hidden></p></div>
     <div class="field"><label for="password">Пароль</label><input id="password" name="password" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" aria-describedby="${reg ? 'password-hint ' : ''}password-err">${reg ? '<p class="hint" id="password-hint">Не короче 8 символов</p>' : ''}<p class="err" id="password-err" hidden></p></div>
     <button class="btn btn-primary" type="submit">${reg ? 'Зарегистрироваться' : 'Войти'}</button>
     <p>${reg ? 'Уже есть логин? <a href="#/login">Войти</a>' : 'Впервые здесь? <a href="#/register">Зарегистрироваться</a>'}</p>
-  </form></div>`;
+  </form></div></div>`;
 }
 
 function gate(lede) {
