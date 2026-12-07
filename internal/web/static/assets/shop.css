@@ -14,7 +14,7 @@
 
   --grey-1: oklch(99.6% 0.003 255); --grey-2: oklch(98.6% 0.004 255); --grey-3: oklch(93.6% 0.006 255); --grey-4: oklch(89% 0.008 255);
   --grey-5: oklch(84% 0.008 255); --grey-6: oklch(56% 0.012 258); --grey-7: oklch(45% 0.012 258); --grey-8: oklch(22% 0.014 262);
-  --blue-3: oklch(91.5% 0.04 250); --blue-6: oklch(56% 0.13 258); --blue-8: oklch(40% 0.15 262);
+  --aqua-3: oklch(86.6% 0.05 167); --coral-6: oklch(72.5% 0.148 33); --coral-7: oklch(62% 0.15 33);
   --red-6: oklch(50% 0.19 28);
   --yolk-6: oklch(87% 0.17 95); --yolk-7: oklch(82% 0.168 92);
 
@@ -25,11 +25,11 @@
   --p-tan: oklch(77% 0.085 75); --p-kraft: oklch(70% 0.065 72); --p-grey: oklch(80% 0.01 255); --p-ink: oklch(26% 0.014 260);
   --p-shade: oklch(22% 0.02 260 / 0.17); --p-line: oklch(22% 0.02 260 / 0.34); --p-glint: oklch(99.5% 0.004 95 / 0.42); --p-glass: oklch(99.5% 0.004 255 / 0.56); --p-ground: oklch(22% 0.02 260 / 0.16);
 
-  --color-paper: var(--grey-2); --color-paper-2: var(--blue-3); --color-paper-3: var(--grey-1); --color-paper-press: var(--grey-4); --color-ctl: var(--grey-3); --color-ctl-press: var(--grey-4);
+  --color-paper: var(--grey-2); --color-paper-2: var(--aqua-3); --color-paper-3: var(--grey-1); --color-paper-press: var(--grey-4); --color-ctl: var(--grey-3); --color-ctl-press: var(--grey-4);
   --color-ink: var(--grey-8); --color-ink-2: var(--grey-7); --color-muted: var(--grey-7);
-  --color-rule: var(--grey-5); --color-edge: var(--grey-6); --color-brand: var(--blue-8); --color-board: var(--color-brand); --color-danger: var(--red-6);
+  --color-rule: var(--grey-5); --color-edge: var(--grey-6); --color-brand: var(--coral-6); --color-board: var(--color-brand); --color-danger: var(--red-6);
   --color-accent: var(--yolk-6); --color-accent-2: var(--yolk-7); --color-accent-ink: var(--grey-8); --color-focus: var(--grey-8);
-  --color-dock: var(--color-brand); --color-dock-ink: var(--grey-1); --color-dock-muted: var(--grey-4); --color-dock-track: var(--blue-6); --color-dock-focus: var(--yolk-6);
+  --color-dock: var(--color-brand); --color-dock-ink: var(--grey-1); --color-dock-muted: var(--grey-4); --color-dock-track: var(--coral-7); --color-dock-focus: var(--yolk-6);
   --color-scrim: oklch(21% 0.012 260 / 0.5);
   --font-display: "Fira Sans Extra Condensed", "Arial Narrow", ui-sans-serif, sans-serif; --font-body: "Golos Text Variable", ui-sans-serif, system-ui, sans-serif; --font-outlier: var(--font-display);
 }
