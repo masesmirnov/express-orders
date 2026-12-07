@@ -7,6 +7,7 @@
   --accent: #c6e84f;
   --on-accent: #1e1e1e;
   --danger: #b3261e;
+  --brand: #f48067;
   --radius: 10px;
   font-family: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: 16px;
@@ -48,11 +49,21 @@ button, input, select {
 }
 
 .brand {
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  font-family: "Fira Sans Extra Condensed", "Arial Narrow", sans-serif;
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 0.82;
   text-decoration: none;
   margin-right: auto;
+}
+
+.brand-name {
+  color: var(--brand);
+  font-size: 36px;
+  border-bottom: 4px solid currentColor;
 }
 
 .nav {
@@ -236,6 +247,11 @@ select {
 }
 
 select:hover { border-color: var(--ink); }
+
+.login {
+  max-width: 380px;
+  margin: clamp(32px, 16vh, 180px) auto 0;
+}
 
 .form {
   max-width: 380px;

@@ -336,7 +336,7 @@ function statusName(status) {
 function header(view) {
   const link = (hash, title) => h('a', { href: hash, 'aria-current': view === hash ? 'page' : null }, title);
   return h('header', { class: 'top' },
-    h('a', { class: 'brand', href: '#/' }, 'Полка, консоль'),
+    h('a', { class: 'brand', href: '#/' }, h('span', { class: 'brand-name' }, 'полка'), 'консоль'),
     h('nav', { class: 'nav' },
       state.session && link('#/', 'Заказы'),
       h('a', { href: '/' }, 'Витрина'),
@@ -506,7 +506,7 @@ function loginView() {
     location.replace('#/');
     return [];
   }
-  return [
+  return h('section', { class: 'login' },
     h('h1', {}, 'Вход для оператора'),
     message(),
     h('form', { class: 'form', onsubmit: submit },
@@ -514,7 +514,7 @@ function loginView() {
       h('label', {}, 'Пароль', h('input', { type: 'password', name: 'password', required: true, minlength: 8, maxlength: 72, autocomplete: 'current-password' })),
       h('button', { class: 'button primary', type: 'submit' }, 'Войти'),
     ),
-  ];
+  );
 }
 
 function currentView() {
