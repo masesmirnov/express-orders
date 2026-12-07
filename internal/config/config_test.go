@@ -27,7 +27,7 @@ func clearEnv(t *testing.T) {
 		"ORDERS_URL", "CATALOG_GRPC_ADDR", "CART_GRPC_ADDR",
 		"RESERVATION_TTL", "OUTBOX_INTERVAL", "KAFKA_BROKERS", "KAFKA_TOPIC",
 		"YOOKASSA_SHOP_ID", "YOOKASSA_SECRET_KEY", "PAYMENT_RETURN_URL",
-		"YANDEX_MAPS_KEY", "YANDEX_SUGGEST_KEY",
+		"YANDEX_MAPS_KEY", "YANDEX_SUGGEST_KEY", "YANDEX_GEOCODER_KEY",
 	} {
 		t.Setenv(key, "")
 	}
@@ -250,6 +250,7 @@ func TestLoadGateway(t *testing.T) {
 				"KAFKA_TOPIC":                 "orders.events.v2",
 				"YANDEX_MAPS_KEY":             "maps-key",
 				"YANDEX_SUGGEST_KEY":          "suggest-key",
+				"YANDEX_GEOCODER_KEY":         "geocoder-key",
 				"REQUEST_TIMEOUT":             "2s",
 				"SHUTDOWN_TIMEOUT":            "15s",
 				"LOG_LEVEL":                   "error",
@@ -266,6 +267,7 @@ func TestLoadGateway(t *testing.T) {
 				JWTSecret:       jwtSecret,
 				MapsKey:         "maps-key",
 				SuggestKey:      "suggest-key",
+				GeocoderKey:     "geocoder-key",
 				RequestTimeout:  2 * time.Second,
 				ShutdownTimeout: 15 * time.Second,
 				LogLevel:        slog.LevelError,

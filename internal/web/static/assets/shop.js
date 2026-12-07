@@ -17,6 +17,9 @@ const MAX_QUANTITY = 99;
 const FEED_RETRY_MIN = 2000;
 const FEED_RETRY_MAX = 30000;
 const POLL_INTERVAL = 5000;
+const MOSCOW = [37.6176, 55.7558];
+const FLAT = /(?:кв\.?|квартира)\s*№?\s*(\d{1,4}[а-яa-z]?)/i;
+const PIN = '<svg viewBox="0 0 32 40" aria-hidden="true"><path d="M16 38.5S3 27 3 16a13 13 0 0 1 26 0c0 11-13 22.5-13 22.5z"/><circle cx="16" cy="16" r="5"/></svg>';
 
 const STATUS = { new: 'Принят', processing: 'Собирается', completed: 'Выдан', cancelled: 'Отменён' };
 const ACTIVE = ['new', 'processing'];
@@ -72,6 +75,8 @@ let feedAbort = null;
 let feedLive = false;
 let reloadTimer = 0;
 let routed = false;
+let maps = null;
+let picker = null;
 
 const esc = (text) => String(text).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const money = (kop) => `${Math.floor(kop / 100).toLocaleString('ru-RU')}${kop % 100 ? `<span class="visually-hidden">,</span><span class="kop">${String(kop % 100).padStart(2, '0')}</span>` : ''} <span class="rub">₽</span>`;
@@ -88,7 +93,7 @@ const customer = () => session?.role === 'customer';
 const inBag = (id) => cart.items.find((item) => item.product_id === id)?.quantity || 0;
 const pic = (id) => goods.get(id)?.pic || picture('');
 const pics = (order) => bagPicture(order.items.map((item) => goods.get(item.product_id)?.image || ''));
-const flat = (line) => line?.match(/(?:кв\.?|квартира)\s*№?\s*(\d{1,4}[а-яa-z]?)/i)?.[1];
+const flat = (line) => line?.match(FLAT)?.[1];
 const place = (address) => (address.label ? `${address.label}, ${address.line}` : address.line);
 const chosen = () => addresses.find((address) => address.id === Number(localStorage.getItem('address'))) || addresses[0];
 
@@ -275,7 +280,7 @@ function onEvent() {
   clearTimeout(reloadTimer);
   reloadTimer = setTimeout(() => attempt(async () => {
     await Promise.all([loadOrders(), trip.order && loadTrip(trip.order.id, true)]);
-    if (['orders', 'account'].includes(document.body.dataset.view) && !document.activeElement.matches('input, textarea')) route(true);
+    if (['orders', 'account'].includes(document.body.dataset.view) && !document.activeElement.matches('input, textarea') && !picker) route(true);
   }), 300);
 }
 
@@ -370,6 +375,82 @@ async function addAddress(form) {
   localStorage.setItem('address', added.id);
   fillPlaces();
   return added;
+}
+
+function loadMaps() {
+  maps ??= fetch('/assets/maps.json').then((response) => response.json()).then((keys) => new Promise((resolve, reject) => {
+    if (!Object.values(keys).every(Boolean)) throw new Error('no map keys');
+    const script = document.createElement('script');
+    script.src = `https://api-maps.yandex.ru/v3/?${new URLSearchParams({ apikey: keys.key, lang: 'ru_RU' })}`;
+    script.onload = () => (window.ymaps3 ? resolve(ymaps3.ready.then(() => keys)) : reject());
+    script.onerror = reject;
+    document.head.append(script);
+  }));
+  return maps;
+}
+
+async function yandex(url, params) {
+  const response = await fetch(`${url}?${new URLSearchParams(params)}`);
+  if (!response.ok) throw new Error(response.status);
+  return response.json();
+}
+
+async function geocode(apikey, params) {
+  const data = await yandex('https://geocode-maps.yandex.ru/v1/', { apikey, format: 'json', lang: 'ru_RU', results: 1, ...params });
+  const found = data.response.GeoObjectCollection.featureMember[0]?.GeoObject;
+  return found && { name: found.name, at: found.Point.pos.split(' ').map(Number) };
+}
+
+async function drawMap(box) {
+  if (box === picker?.box) return;
+  picker?.map?.destroy();
+  picker = box && { box };
+  if (!box) return;
+  try {
+    const keys = await loadMaps();
+    if (picker?.box !== box) return;
+    const { YMap, YMapDefaultSchemeLayer, YMapDefaultFeaturesLayer, YMapMarker, YMapListener } = ymaps3;
+    const field = $('line');
+    let asked = 0, typing = 0;
+    const fill = async (at) => {
+      const ask = ++asked;
+      const found = await geocode(keys.geocoder, { geocode: at.join(), kind: 'house' }).catch(() => null);
+      if (ask !== asked || !found) return;
+      const apt = flat(field.value);
+      field.value = apt ? `${found.name}, кв. ${apt}` : found.name;
+    };
+    const pin = document.createElement('div');
+    pin.className = 'pin';
+    pin.innerHTML = PIN;
+    const put = (at) => {
+      marker.update({ coordinates: at });
+      fill(at);
+    };
+    const marker = new YMapMarker({ coordinates: MOSCOW, draggable: true, onDragEnd: put }, pin);
+    box.hidden = false;
+    const map = new YMap(box, { location: { center: MOSCOW, zoom: 11 }, mode: 'raster', behaviors: ['drag', 'pinchZoom', 'scrollZoom'] });
+    picker.map = map;
+    map.addChild(new YMapDefaultSchemeLayer({})).addChild(new YMapDefaultFeaturesLayer({})).addChild(marker)
+      .addChild(new YMapListener({ layer: 'any', onFastClick: (object, event) => object?.type !== 'marker' && put(event.coordinates) }));
+    const seek = () => {
+      const ask = ++asked;
+      clearTimeout(typing);
+      typing = setTimeout(async () => {
+        if (!box.isConnected) return;
+        const text = field.value.replace(FLAT, '').trim();
+        if (text.length < 3) return;
+        const hit = (await yandex('https://suggest-maps.yandex.ru/v1/suggest', { apikey: keys.suggest, text, lang: 'ru', ll: map.center.join(), spn: '0.5,0.5', types: 'house,street', attrs: 'uri', results: 1 }).catch(() => null))?.results?.[0];
+        const found = hit?.uri && await geocode(keys.geocoder, { uri: hit.uri }).catch(() => null);
+        if (ask !== asked || !found || !box.isConnected) return;
+        marker.update({ coordinates: found.at });
+        map.update({ location: { center: found.at, zoom: 16, duration: 300 } });
+      }, 500);
+    };
+    field.addEventListener('input', seek);
+    if (field.value) seek();
+  } catch {
+    box.hidden = true;
+  }
 }
 
 async function placeOrder(form) {
@@ -535,6 +616,7 @@ const head = (title, lede) => `<div class="container view-head"><h1 tabindex="-1
 const rows = (lines) => `<ul class="rows">${lines.map((line) => { const id = line.product_id; const weight = line.weight || goods.get(id)?.weight; return `<li class="row">${pic(id)}<div><p class="name">${esc(line.name)}</p><p class="meta">${line.quantity} × ${esc(weight || 'шт.')}</p></div><span class="price">${money(line.subtotal ?? line.price * line.quantity)}</span></li>`; }).join('')}</ul>`;
 const picks = (legend, extra) => `<fieldset class="picks"><legend>${legend}</legend>${addresses.map((address) => `<label class="pick"><input type="radio" name="place" value="${address.id}"${address === chosen() ? ' checked' : ''}><span>${esc(place(address))}${address.entrance || address.floor ? `<span class="meta">${esc([address.entrance && `подъезд ${address.entrance}`, address.floor && `этаж ${address.floor}`].filter(Boolean).join(', '))}</span>` : ''}</span>${extra ? extra(address) : ''}</label>`).join('')}</fieldset>`;
 const addressFields = `<div class="field"><label for="line">Улица, дом, квартира</label><input id="line" name="line" maxlength="200" autocomplete="street-address" aria-describedby="line-err"><p class="err" id="line-err" hidden>Введите адрес</p></div>
+  <div class="map" id="map" hidden></div>
   <div class="pair">
     <div class="field"><label for="entrance">Подъезд</label><input id="entrance" name="entrance" inputmode="numeric" maxlength="10" autocomplete="off"></div>
     <div class="field"><label for="floor">Этаж</label><input id="floor" name="floor" inputmode="numeric" maxlength="10" autocomplete="off"></div>
@@ -681,12 +763,14 @@ function route(keep) {
   if ($('sheet').open && keep !== true) $('sheet').close();
   if (home) {
     $('view').innerHTML = '';
+    drawMap();
     document.title = HOME_TITLE;
     const target = hash.length > 1 && !hash.startsWith('#/') && document.getElementById(hash.slice(1));
     if (target) target.scrollIntoView({ behavior: 'instant' }); else if (hash) window.scrollTo({ top: 0, behavior: 'instant' });
     return;
   }
   mount($('view'), (views[name] || (() => head('Такой страницы нет') + '<div class="container"><a class="btn" href="#shelves">К полкам</a></div>'))(parts[1]));
+  drawMap();
   const title = $('view').querySelector('h1');
   if (trip.order) {
     paintOrder(false);
@@ -737,6 +821,7 @@ document.addEventListener('change', (event) => {
   $('addr').value = event.target.value;
 });
 document.addEventListener('input', (event) => { if (event.target.id === 'note') note = event.target.value; });
+document.addEventListener('focusin', (event) => { if (event.target.closest('#newplace, #newaddress')) drawMap($('map')); });
 document.addEventListener('submit', (event) => {
   const form = event.target;
   if (!form.closest('#view')) return;

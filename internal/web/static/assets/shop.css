@@ -303,6 +303,11 @@ a.stand:hover .bagview { transform: translateY(-4px); }
 .field input:disabled, .field textarea:disabled { opacity: 0.55; cursor: not-allowed; }
 .field [aria-invalid="true"] { border-color: var(--color-danger); box-shadow: inset 0 0 0 1px var(--color-danger); }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+.map { height: 16rem; border: 1px solid var(--color-rule); border-radius: var(--radius-ctl); overflow: hidden; background: var(--color-paper-2); }
+.pin { width: 32px; transform: translate(-50%, -100%); cursor: grab; }
+.pin:active { cursor: grabbing; }
+.pin path { fill: var(--color-brand); stroke: var(--color-ink); stroke-width: 2; }
+.pin circle { fill: var(--color-paper-3); stroke: var(--color-ink); stroke-width: 2; }
 .hint { font-size: var(--text-sm); color: var(--color-muted); }
 .err { font-size: var(--text-sm); font-weight: 600; color: var(--color-danger); }
 .picks { display: grid; gap: var(--space-xs); min-width: 0; margin: 0; padding: 0; border: 0; }

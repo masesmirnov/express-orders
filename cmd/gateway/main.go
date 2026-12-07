@@ -95,7 +95,7 @@ func run() error {
 		Cart:    grpcclient.NewCart(cartConn),
 		Tokens:  tokens,
 		Orders:  handler.NewOrdersProxy(ordersURL, logger),
-		Pages:   web.Handler(cfg.MapsKey, cfg.SuggestKey),
+		Pages:   web.Handler(cfg.MapsKey, cfg.SuggestKey, cfg.GeocoderKey),
 		Backends: handler.Pingers{
 			grpcclient.NewHealth(catalogConn, catalogv1.CatalogService_ServiceDesc.ServiceName),
 			grpcclient.NewHealth(cartConn, cartv1.CartService_ServiceDesc.ServiceName),

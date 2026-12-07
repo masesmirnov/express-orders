@@ -133,7 +133,7 @@ func newGateway(t *testing.T) (http.Handler, *events.Hub) {
 		Cart:    cartClient,
 		Tokens:  tokens,
 		Orders:  handler.NewOrdersProxy(ordersURL, logger),
-		Pages:   web.Handler("", ""),
+		Pages:   web.Handler("", "", ""),
 		Events:  hub,
 		Backends: handler.Pingers{
 			grpcclient.NewHealth(connection, catalogv1.CatalogService_ServiceDesc.ServiceName),
@@ -151,7 +151,7 @@ func gatewayWith(orders http.Handler, backends handler.Pinger, timeout time.Dura
 	return handler.NewGatewayRouter(handler.GatewayDependencies{
 		Tokens:         tokens,
 		Orders:         orders,
-		Pages:          web.Handler("", ""),
+		Pages:          web.Handler("", "", ""),
 		Backends:       backends,
 		Logger:         slog.New(slog.NewJSONHandler(io.Discard, nil)),
 		Metrics:        prometheus.NewRegistry(),

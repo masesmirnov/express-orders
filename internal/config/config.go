@@ -67,6 +67,7 @@ type Gateway struct {
 	JWTSecret       string
 	MapsKey         string
 	SuggestKey      string
+	GeocoderKey     string
 	RequestTimeout  time.Duration
 	ShutdownTimeout time.Duration
 	LogLevel        slog.Level
@@ -168,6 +169,7 @@ func LoadGateway() (Gateway, error) {
 		KafkaTopic:   envOrDefault("KAFKA_TOPIC", "orders.events"),
 		MapsKey:      os.Getenv("YANDEX_MAPS_KEY"),
 		SuggestKey:   os.Getenv("YANDEX_SUGGEST_KEY"),
+		GeocoderKey:  os.Getenv("YANDEX_GEOCODER_KEY"),
 	}
 	required := []struct{ key, value string }{
 		{"ORDERS_URL", cfg.OrdersURL},
