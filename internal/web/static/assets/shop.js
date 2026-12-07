@@ -42,6 +42,9 @@ const PROBLEMS = {
   SERVICE_UNAVAILABLE: 'Сервис временно недоступен. Попробуйте через несколько секунд.',
   CHECKOUT_UNAVAILABLE: 'Оформление временно недоступно.',
   TIMEOUT: 'Сервис не успел ответить. Повторите действие.',
+  PAYMENTS_UNAVAILABLE: 'Оплата картой сейчас недоступна.',
+  PAYMENT_PROVIDER_ERROR: 'ЮKassa не ответила. Попробуйте оплатить ещё раз.',
+  ORDER_NOT_PAYABLE: 'Этот заказ уже нельзя оплатить.',
 };
 
 const $ = (id) => document.getElementById(id);
@@ -54,7 +57,7 @@ const icon = {
 
 const goods = new Map();
 const busy = new Set();
-const trip = { order: null, history: [], asking: false, timer: 0 };
+const trip = { order: null, history: [], payment: null, asking: false, timer: 0 };
 let session = loadSession();
 let cart = { items: [], total_price: 0, delivery_price: 0, free_delivery_from: 0 };
 let addresses = [];
@@ -197,11 +200,13 @@ async function loadOrders() {
 }
 
 async function loadTrip(id, announce) {
-  const [order, history] = await Promise.all([api('GET', `/api/v1/orders/${id}`), api('GET', `/api/v1/orders/${id}/history`)]);
+  const [order, history, payment] = await Promise.all([api('GET', `/api/v1/orders/${id}`), api('GET', `/api/v1/orders/${id}/history`),
+    api('GET', `/api/v1/orders/${id}/payment`).catch((problem) => (problem.code === 'PAYMENT_NOT_FOUND' ? { status: 'none' } : null))]);
   if (trip.order?.id !== id) return;
-  const changed = order.status !== trip.order.status;
+  const changed = order.status !== trip.order.status || payment?.status !== trip.payment?.status;
   trip.order = order;
   trip.history = history;
+  trip.payment = payment;
   if (changed) trip.asking = false;
   paintOrder(announce && changed);
   watchTrip();
@@ -396,9 +401,16 @@ async function placeOrder(form) {
     await Promise.allSettled([loadCatalog(), api('GET', '/api/v1/cart').then(setCart)]);
     drawAll();
     go(`#/order/${order.id}`);
+    await pay(order.id).catch((problem) => { if (problem.code !== 'PAYMENTS_UNAVAILABLE') throw problem; });
   } finally {
     submit.disabled = false;
   }
+}
+
+async function pay(id) {
+  const started = await api('POST', `/api/v1/orders/${id}/payment`);
+  if (started.status === 'pending') location.href = started.confirmation_url;
+  else await loadTrip(id, true);
 }
 
 async function cancelOrder() {
@@ -594,6 +606,7 @@ function orderView(id) {
   if (!order) return head('Такого заказа нет', 'Возможно, он оформлен под другим логином.') + '<div class="container"><a class="btn" href="#/orders">Мои заказы</a></div>';
   trip.order = order;
   trip.history = [{ status: 'new', changed_at: order.created_at }];
+  trip.payment = null;
   const to = order.delivery;
   const address = to?.address && [to.address, to.entrance && `подъезд ${to.entrance}`, to.floor && `этаж ${to.floor}`].filter(Boolean).join(', ');
   return `<div class="container view-head"><h1 tabindex="-1" id="o-title"></h1><p id="o-lede"></p><p class="visually-hidden" id="o-live" role="status"></p></div>
@@ -629,9 +642,11 @@ function paintOrder(announce) {
   const times = new Map(trip.history.map((step) => [step.status, new Date(step.changed_at)]));
   const steps = order.status === 'cancelled' ? trip.history.map((step) => step.status) : ['new', 'processing', 'completed'];
   $('o-rail').innerHTML = steps.map((status) => `<li${times.has(status) ? ' data-at' : ''}${status === order.status ? ' aria-current="step"' : ''}><span class="name">${STATUS[status]}</span>${times.has(status) ? `<time>${short(times.get(status))}</time>` : ''}</li>`).join('');
-  $('o-acts').innerHTML = !active(order) ? `<button class="btn btn-primary" type="button" data-again="${order.id}">Повторить заказ</button>`
+  const paid = { succeeded: '<p>Оплачен картой.</p>', canceled: '<p>Оплата не прошла, деньги не списаны.</p>' }[trip.payment?.status] || '';
+  const payable = order.status === 'new' && trip.payment && trip.payment.status !== 'succeeded';
+  $('o-acts').innerHTML = paid + (!active(order) ? `<button class="btn btn-primary" type="button" data-again="${order.id}">Повторить заказ</button>`
     : trip.asking ? '<p>Отменить заказ? Товары вернутся на полку.</p><button class="btn" type="button" data-cancel="yes">Да, отменить</button><button class="btn" type="button" data-cancel="no">Не отменять</button>'
-    : '<button class="btn" type="button" data-cancel="ask">Отменить заказ</button>';
+    : `${payable ? '<button class="btn btn-primary" type="button" data-pay>Оплатить картой</button>' : ''}<button class="btn" type="button" data-cancel="ask">Отменить заказ</button>`);
 }
 
 function go(hash) {
@@ -679,7 +694,7 @@ function route(keep) {
 }
 
 document.addEventListener('click', (event) => {
-  const el = event.target.closest('[data-add], [data-sub], [data-aisle], [data-again], [data-reset], [data-close], [data-order], [data-cancel], [data-forget], [data-logout]');
+  const el = event.target.closest('[data-add], [data-sub], [data-aisle], [data-again], [data-reset], [data-close], [data-order], [data-cancel], [data-pay], [data-forget], [data-logout]');
   if (!el) return;
   const data = el.dataset;
   if (data.add) attempt(() => change(Number(data.add), 1, el));
@@ -689,6 +704,7 @@ document.addEventListener('click', (event) => {
   else if ('reset' in data) { query = ''; aisleOn = ''; $('q').value = ''; drawTabs(); drawShelves(); }
   else if ('close' in data) $('sheet').close();
   else if ('order' in data) go('#/checkout');
+  else if ('pay' in data) { el.disabled = true; attempt(() => pay(trip.order.id).finally(() => { el.disabled = false; })); }
   else if (data.cancel === 'yes') { el.disabled = true; attempt(cancelOrder); }
   else if (data.cancel) { trip.asking = data.cancel === 'ask'; paintOrder(false); $('o-acts').querySelector('button').focus(); }
   else if (data.forget) attempt(async () => {
