@@ -501,7 +501,7 @@ function drawOrders() {
 function fillPlaces() {
   const at = chosen();
   $('addrbox').hidden = !addresses.length;
-  $('addr').innerHTML = addresses.map((address) => `<option value="${address.id}">${esc(narrow.matches ? address.label || address.line : place(address))}</option>`).join('');
+  $('addr').innerHTML = '<button type="button"><selectedcontent></selectedcontent></button>' + addresses.map((address) => `<option value="${address.id}">${esc(narrow.matches ? address.label || address.line : place(address))}</option>`).join('');
   if (at) $('addr').value = at.id;
 }
 
