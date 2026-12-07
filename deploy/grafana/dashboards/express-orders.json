@@ -819,7 +819,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (code) (rate(grpc_server_handled_total{code!=\"OK\",method!~\"/grpc.health.+\"}[$__rate_interval]))",
+          "expr": "sum by (code) (rate(grpc_server_handled_total{code!=\"OK\",method!~\"/grpc.health.+\"}[$__rate_interval])) or on() label_replace(vector(0), \"code\", \"none\", \"\", \"\")",
           "legendFormat": "{{code}}",
           "refId": "A",
           "editorMode": "code",
@@ -976,6 +976,22 @@
               {
                 "id": "displayName",
                 "value": "Internal сбой"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "none"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": false
+                }
               }
             ]
           }
