@@ -120,7 +120,7 @@ const (
 type Address struct {
 	ID       int64  `json:"id" example:"1"`
 	Label    string `json:"label" example:"Дом"`
-	Line     string `json:"line" example:"Лесная улица, 7, кв. 41"`
+	Line     string `json:"line" example:"Садовая улица, 7, кв. 41"`
 	Entrance string `json:"entrance" example:"2"`
 	Floor    string `json:"floor" example:"5"`
 }
@@ -152,7 +152,7 @@ func validText(field, value string, limit int) error {
 }
 
 type Delivery struct {
-	Address  string `json:"address" example:"Лесная улица, 7, кв. 41"`
+	Address  string `json:"address" example:"Садовая улица, 7, кв. 41"`
 	Entrance string `json:"entrance" example:"2"`
 	Floor    string `json:"floor" example:"5"`
 	Comment  string `json:"comment" example:"Домофон не работает"`

@@ -132,7 +132,7 @@ func TestCreateAndGetByID(t *testing.T) {
 	repository := newRepository(t)
 	fresh := newOrder(t)
 	fresh.DeliveryPrice = order.DeliveryFee
-	fresh.Delivery = order.Delivery{Address: "Лесная улица, 7", Entrance: "2", Floor: "5", Comment: "Домофон не работает"}
+	fresh.Delivery = order.Delivery{Address: "Садовая улица, 7", Entrance: "2", Floor: "5", Comment: "Домофон не работает"}
 
 	created, err := repository.Create(context.Background(), fresh)
 	require.NoError(t, err)
@@ -338,7 +338,7 @@ func TestAddressRepository(t *testing.T) {
 	addresses := postgres.NewAddressRepository(pool)
 	const anna, operator = 1, 2
 
-	home, err := addresses.Add(context.Background(), anna, order.Address{Label: "Дом", Line: "Лесная улица, 7", Entrance: "2", Floor: "5"})
+	home, err := addresses.Add(context.Background(), anna, order.Address{Label: "Дом", Line: "Садовая улица, 7", Entrance: "2", Floor: "5"})
 	require.NoError(t, err)
 	work, err := addresses.Add(context.Background(), anna, order.Address{Line: "Тверская улица, 1"})
 	require.NoError(t, err)

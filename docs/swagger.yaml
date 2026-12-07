@@ -148,7 +148,7 @@ definitions:
         example: Дом
         type: string
       line:
-        example: Лесная улица, 7, кв. 41
+        example: Садовая улица, 7, кв. 41
         type: string
     type: object
   order.CheckoutInput:
@@ -170,7 +170,7 @@ definitions:
   order.Delivery:
     properties:
       address:
-        example: Лесная улица, 7, кв. 41
+        example: Садовая улица, 7, кв. 41
         type: string
       comment:
         example: Домофон не работает

@@ -278,7 +278,7 @@ func TestGateway_CheckoutReservesStock(t *testing.T) {
 	inCart := decode[cartView](t, doAs(t, gateway, anna, http.MethodGet, "/api/v1/cart", ""))
 	assert.Equal(t, int64(order.DeliveryFee), inCart.DeliveryPrice)
 
-	added := doAs(t, gateway, anna, http.MethodPost, "/api/v1/addresses", `{"label":"Дом","line":" Лесная улица, 7 ","entrance":"2","floor":"5"}`)
+	added := doAs(t, gateway, anna, http.MethodPost, "/api/v1/addresses", `{"label":"Дом","line":" Садовая улица, 7 ","entrance":"2","floor":"5"}`)
 	require.Equal(t, http.StatusCreated, added.Code)
 	home := decode[order.Address](t, added)
 	assert.Equal(t, []order.Address{home}, decode[[]order.Address](t, doAs(t, gateway, anna, http.MethodGet, "/api/v1/addresses", "")))
@@ -294,7 +294,7 @@ func TestGateway_CheckoutReservesStock(t *testing.T) {
 	created := decode[order.Order](t, placed)
 	assert.Equal(t, int64(4*8990+12990), created.TotalPrice)
 	assert.Equal(t, int64(order.DeliveryFee), created.DeliveryPrice)
-	assert.Equal(t, order.Delivery{Address: "Лесная улица, 7", Entrance: "2", Floor: "5", Comment: "Домофон не работает"}, created.Delivery)
+	assert.Equal(t, order.Delivery{Address: "Садовая улица, 7", Entrance: "2", Floor: "5", Comment: "Домофон не работает"}, created.Delivery)
 
 	require.Equal(t, http.StatusNoContent, doAs(t, gateway, anna, http.MethodDelete, fmt.Sprintf("/api/v1/addresses/%d", home.ID), "").Code)
 	stored := decode[order.Order](t, doAs(t, gateway, anna, http.MethodGet, "/api/v1/orders/1", ""))

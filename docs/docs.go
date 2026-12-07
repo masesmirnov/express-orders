@@ -1327,7 +1327,7 @@ const docTemplate = `{
                 },
                 "line": {
                     "type": "string",
-                    "example": "Лесная улица, 7, кв. 41"
+                    "example": "Садовая улица, 7, кв. 41"
                 }
             }
         },
@@ -1360,7 +1360,7 @@ const docTemplate = `{
             "properties": {
                 "address": {
                     "type": "string",
-                    "example": "Лесная улица, 7, кв. 41"
+                    "example": "Садовая улица, 7, кв. 41"
                 },
                 "comment": {
                     "type": "string",
