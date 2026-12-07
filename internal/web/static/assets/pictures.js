@@ -271,7 +271,7 @@ export const picture = (slug) => (drawn[slug] ? drawn[slug]() : plain);
 export const bag = (slugs) => `<div class="bagview"><div class="bag-items">${slugs.slice(0, 5).map(picture).join('')}</div><svg class="pic bag-front" viewBox="0 0 240 110" aria-hidden="true" focusable="false"><path class="k" d="M8 8h224l-12 102H20z"/><path class="sh" d="M180 8h52l-12 102h-46z"/><path class="sh" d="M8 8h224l-1.5 13H9.5z"/><text class="i" x="104" y="84" font-size="50">полка</text></svg></div>`;
 const plate = (flat) => { const w = Math.max(22, flat.length * 7 + 8); return r('w', 40 - w / 2, 34, w, 14, 2) + tx('b', 40, 45.5, 12, flat); };
 const storey = (floor) => r('sh', 84, 36, 26, 38, 3) + r('w', 82, 34, 26, 38, 3) + tx('b', 95, 56, Math.min(20, Math.round(40 / floor.length)), floor) + tx('b', 95, 67, 9, 'этаж');
-export const door = (flat, floor) => `<svg class="pic" viewBox="0 0 ${floor ? 112 : 80} 160" aria-hidden="true" focusable="false">` + r('gy', 4, 6, 72, 154, 3) + r('b', 10, 12, 60, 148, 2) + r('sh', 18, 22, 44, 50, 3) + r('sh', 18, 84, 44, 62, 3) + r('sh', 60, 12, 10, 148) + (flat ? plate(flat) : '') + (floor ? storey(floor) : '') + e('y', 56, 80, 4.5) + e('sh', 57, 81, 2.5) + r('k', 0, 155, 80, 5, 2) + '</svg>';
+export const door = (flat, floor) => `<svg class="pic" viewBox="0 0 ${floor ? 112 : 80} 160" aria-hidden="true" focusable="false">` + r('gy', 4, 6, 72, 154, 3) + r('br', 10, 12, 60, 148, 2) + r('sh', 18, 22, 44, 50, 3) + r('sh', 18, 84, 44, 62, 3) + r('sh', 60, 12, 10, 148) + (flat ? plate(flat) : '') + (floor ? storey(floor) : '') + e('y', 56, 80, 4.5) + e('sh', 57, 81, 2.5) + r('k', 0, 155, 80, 5, 2) + '</svg>';
 
 export function mount(node, html) {
   node.innerHTML = html;

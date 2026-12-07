@@ -148,6 +148,8 @@ button { cursor: pointer; }
 .rub { font-size: 0.62em; }
 
 .none { padding-top: var(--section-gap-s); display: grid; justify-items: start; gap: var(--space-lg); }
+.cat { display: block; width: min(100%, 40rem); height: auto; }
+.cat + .btn { margin-top: var(--space-lg); }
 .none h2 { font-size: var(--text-section); line-height: 1; max-width: 20ch; }
 
 .orders { padding-top: var(--section-gap-l); }
@@ -196,6 +198,7 @@ progress::-moz-progress-bar { background: var(--color-ink); border-radius: var(-
 .ctl { display: grid; }
 .empty { padding: var(--space-xl) var(--space-lg); display: grid; justify-items: start; align-content: start; gap: var(--space-md); }
 .empty p { max-width: 30ch; }
+.empty .cat { width: 9rem; }
 .sheet-foot { display: grid; gap: var(--space-sm); padding: var(--space-md) var(--space-lg); border-top: 1px solid var(--color-rule); }
 .totals { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--space-2xs) var(--space-md); margin: 0; }
 .totals dt { color: var(--color-ink-2); }
@@ -331,6 +334,8 @@ a.stand:hover .bagview { transform: translateY(-4px); }
 .trip-bag .bag-items { transition: transform var(--dur-trip) var(--ease-out), opacity var(--dur-short) var(--ease-out); }
 .trip-door { grid-column: 3; justify-self: end; height: 100%; transition: opacity var(--dur-short) var(--ease-out); }
 .trip-door .pic { height: 100%; width: auto; }
+.trip-cat { position: absolute; left: 56%; bottom: 0; height: 44%; width: auto; opacity: 0; transition: opacity var(--dur-short) var(--ease-out); }
+.trip[data-status="completed"] .trip-cat { opacity: 1; }
 .js .trip[data-status="new"] .bag-items { opacity: 0; transform: translateY(-24%); }
 .js .trip[data-status="processing"] .trip-goods, .js .trip[data-status="completed"] .trip-goods { opacity: 0; transform: translateX(60%) scale(0.5); }
 .trip[data-status="completed"] .trip-bag { transform: translateX(100%); }

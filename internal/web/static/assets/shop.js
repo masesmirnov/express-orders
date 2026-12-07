@@ -464,7 +464,7 @@ function drawShelves() {
     return items.length ? `<section class="aisle"><div class="container"><h2>${aisle.title}</h2></div><ul class="container shelf">${items.map(shelfItem).join('')}</ul></section>` : '';
   }).join('');
   const none = goods.size ? `На полках нет «${esc(query)}»` : 'Полки пока пусты';
-  mount($('shelves'), html || `<section class="container none"><h2>${none}</h2>${goods.size ? '<button class="btn" type="button" data-reset>Показать все ряды</button>' : ''}</section>`);
+  mount($('shelves'), html || `<section class="container none"><img class="cat" src="/assets/cat-search.webp" width="1200" height="261" alt=""><h2>${none}</h2>${goods.size ? '<button class="btn" type="button" data-reset>Показать все ряды</button>' : ''}</section>`);
 }
 
 function drawTabs() {
@@ -494,7 +494,7 @@ function drawBag() {
   mount($('sheetbag'), bagPicture(lines.map((line) => line.image)));
   mount($('sheetbody'), units
     ? `<ul class="lines">${lines.map((line) => { const item = goods.get(line.product_id) || { id: line.product_id, name: line.name, left: 0 }; return `<li class="line">${picture(line.image)}<div><h3 class="name">${esc(line.name || `Товар № ${line.product_id}`)}</h3><p class="meta">${line.available ? esc(line.weight) : `<span class="err">${shortage(line)}</span>`}</p></div><span class="price">${money(line.subtotal)}</span><span class="ctl" data-ctl="${line.product_id}">${control(item)}</span></li>`; }).join('')}</ul>`
-    : '<div class="empty"><p>В пакете пока пусто. Снимите что-нибудь с полки, и оно окажется здесь.</p><button class="btn" type="button" data-close>Вернуться к полкам</button></div>');
+    : '<div class="empty"><img class="cat" src="/assets/cat-bag.webp" width="545" height="649" alt=""><p>В пакете пока пусто. Снимите что-нибудь с полки, и оно окажется здесь.</p><button class="btn" type="button" data-close>Вернуться к полкам</button></div>');
   $('sheetfoot').hidden = !units;
   $('sheetfoot').innerHTML = `<dl class="totals"><dt>Товары</dt><dd>${money(cart.total_price)}</dd><dt>Доставка</dt><dd>${cart.delivery_price ? money(cart.delivery_price) : 'бесплатно'}</dd><dt class="sum">Итого</dt><dd class="sum">${money(cart.total_price + cart.delivery_price)}</dd></dl>` +
     (left ? `<div class="free"><span>Ещё ${plain(left)}, и доставка станет бесплатной</span><progress max="100" value="${share}" aria-label="До бесплатной доставки"></progress></div>` : '') +
@@ -579,7 +579,7 @@ function checkoutView() {
 
 function ordersView() {
   if (!customer()) return gate('Заказы видны только после входа.');
-  if (!orders.length) return head('Заказов пока нет', 'Соберите первый пакет, и он встанет на эту полку.') + '<div class="container"><a class="btn btn-primary" href="#shelves">К полкам</a></div>';
+  if (!orders.length) return head('Заказов пока нет', 'Соберите первый пакет, и он встанет на эту полку.') + '<div class="container"><img class="cat" src="/assets/cat-sleep.webp" width="1200" height="222" alt=""><a class="btn btn-primary" href="#shelves">К полкам</a></div>';
   const part = (title, list) => (list.length ? `<section class="aisle"><div class="container"><h2>${title}</h2></div><ul class="container shelf">${list.map(orderItem).join('')}</ul></section>` : '');
   return head('Мои заказы') + part('Сейчас', orders.filter(active)) + part('Раньше', orders.filter((order) => !active(order)));
 }
@@ -617,7 +617,7 @@ function orderView(id) {
   const address = to?.address && [to.address, to.entrance && `подъезд ${to.entrance}`, to.floor && `этаж ${to.floor}`].filter(Boolean).join(', ');
   return `<div class="container view-head"><h1 tabindex="-1" id="o-title"></h1><p id="o-lede"></p><p class="visually-hidden" id="o-live" role="status"></p></div>
   <div class="container trip" id="o-trip">
-    <div class="trip-stage" id="o-stage" role="img"><div class="trip-goods">${order.items.slice(0, 5).map((line) => pic(line.product_id)).join('')}</div><div class="trip-bag">${pics(order)}</div><div class="trip-door">${door(flat(to?.address), to?.floor && esc(to.floor))}</div></div>
+    <div class="trip-stage" id="o-stage" role="img"><div class="trip-goods">${order.items.slice(0, 5).map((line) => pic(line.product_id)).join('')}</div><div class="trip-bag">${pics(order)}</div><img class="trip-cat" src="/assets/cat-door.webp" width="313" height="504" alt=""><div class="trip-door">${door(flat(to?.address), to?.floor && esc(to.floor))}</div></div>
     <ol class="trip-rail" id="o-rail" aria-label="История статусов"></ol>
   </div>
   <div class="container cols">
