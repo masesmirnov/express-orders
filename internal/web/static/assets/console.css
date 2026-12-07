@@ -14,18 +14,6 @@
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --page: #272727;
-    --surface: #313131;
-    --ink: #f1f1f1;
-    --muted: #a8a8a8;
-    --line: #454545;
-    --danger: #ff8a80;
-    color-scheme: dark;
-  }
-}
-
 * { box-sizing: border-box; }
 
 body {

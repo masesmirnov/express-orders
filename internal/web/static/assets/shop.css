@@ -1,5 +1,5 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
   --text-xs: 0.8125rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.25rem;
   --text-price: 2rem; --text-title: 1.0625rem; --text-lead: clamp(1.0625rem, 0.35vw + 1rem, 1.25rem);
@@ -14,12 +14,9 @@
 
   --grey-1: oklch(99.6% 0.003 255); --grey-2: oklch(98.6% 0.004 255); --grey-3: oklch(93.6% 0.006 255); --grey-4: oklch(89% 0.008 255);
   --grey-5: oklch(84% 0.008 255); --grey-6: oklch(56% 0.012 258); --grey-7: oklch(45% 0.012 258); --grey-8: oklch(22% 0.014 262);
-  --night-1: oklch(23% 0.035 262); --night-2: oklch(27% 0.036 262); --night-3: oklch(30.5% 0.036 262); --night-4: oklch(35% 0.036 262);
-  --night-5: oklch(41% 0.035 262); --night-6: oklch(68% 0.03 260); --night-7: oklch(80% 0.02 258); --night-8: oklch(95% 0.005 255);
   --blue-3: oklch(91.5% 0.04 250); --blue-6: oklch(56% 0.13 258); --blue-8: oklch(40% 0.15 262);
-  --navy-2: oklch(32% 0.075 260); --navy-7: oklch(78% 0.1 255);
-  --red-3: oklch(80% 0.11 25); --red-6: oklch(50% 0.19 28);
-  --yolk-5: oklch(85% 0.14 95); --yolk-6: oklch(87% 0.17 95); --yolk-7: oklch(82% 0.168 92); --yolk-8: oklch(90% 0.13 97);
+  --red-6: oklch(50% 0.19 28);
+  --yolk-6: oklch(87% 0.17 95); --yolk-7: oklch(82% 0.168 92);
 
   --p-white: oklch(99% 0.004 95); --p-cream: oklch(91% 0.045 88); --p-yellow: oklch(86% 0.15 93); --p-amber: oklch(74% 0.15 72);
   --p-orange: oklch(72% 0.165 52); --p-red: oklch(60% 0.19 28); --p-wine: oklch(41% 0.13 15); --p-rose: oklch(70% 0.14 18);
@@ -35,17 +32,6 @@
   --color-dock: var(--color-brand); --color-dock-ink: var(--grey-1); --color-dock-muted: var(--grey-4); --color-dock-track: var(--blue-6); --color-dock-focus: var(--yolk-6);
   --color-scrim: oklch(21% 0.012 260 / 0.5);
   --font-display: "Fira Sans Extra Condensed", "Arial Narrow", ui-sans-serif, sans-serif; --font-body: "Golos Text Variable", ui-sans-serif, system-ui, sans-serif; --font-outlier: var(--font-display);
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --p-white: oklch(93% 0.006 95); --p-ink: oklch(38% 0.014 260); --p-cream: oklch(86% 0.045 88); --p-shade: oklch(14% 0.02 260 / 0.3); --p-line: oklch(14% 0.02 260 / 0.45); --p-glass: oklch(92% 0.006 255 / 0.2); --p-ground: oklch(8% 0.01 260 / 0.5);
-    --color-paper: var(--night-1); --color-paper-2: var(--navy-2); --color-paper-3: var(--night-3); --color-paper-press: var(--night-4); --color-ctl: var(--night-4); --color-ctl-press: var(--night-5);
-    --color-ink: var(--night-8); --color-ink-2: var(--night-7); --color-muted: var(--night-7);
-    --color-rule: var(--night-5); --color-edge: var(--night-6); --color-brand: var(--navy-7); --color-board: var(--color-brand); --color-danger: var(--red-3);
-    --color-accent: var(--yolk-5); --color-accent-2: var(--yolk-8); --color-accent-ink: var(--night-1); --color-focus: var(--yolk-5);
-    --color-dock: var(--night-4); --color-dock-ink: var(--night-8); --color-dock-muted: var(--night-7); --color-dock-track: var(--night-6); --color-dock-focus: var(--yolk-5);
-    --color-scrim: oklch(8% 0.006 260 / 0.62);
-  }
 }
 @media (max-width: 60rem) { :root { --gutter: 24px; --section-gap-s: 96px; --section-gap: 112px; --section-gap-l: 128px; --nav-h: 56px; --top-h: 68px; } }
 @media (max-width: 45rem) { :root { --gutter: 16px; --section-gap-s: 72px; --section-gap: 88px; --section-gap-l: 104px; --stand-h: 150px; --pic-w: 156px; --text-price: 1.75rem; } }
