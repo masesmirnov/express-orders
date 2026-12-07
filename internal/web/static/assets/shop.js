@@ -494,7 +494,7 @@ function drawBag() {
   mount($('sheetbag'), bagPicture(lines.map((line) => line.image)));
   mount($('sheetbody'), units
     ? `<ul class="lines">${lines.map((line) => { const item = goods.get(line.product_id) || { id: line.product_id, name: line.name, left: 0 }; return `<li class="line">${picture(line.image)}<div><h3 class="name">${esc(line.name || `Товар № ${line.product_id}`)}</h3><p class="meta">${line.available ? esc(line.weight) : `<span class="err">${shortage(line)}</span>`}</p></div><span class="price">${money(line.subtotal)}</span><span class="ctl" data-ctl="${line.product_id}">${control(item)}</span></li>`; }).join('')}</ul>`
-    : '<div class="empty"><img class="cat" src="/assets/cat-bag.webp" width="545" height="649" alt=""><p>В пакете пока пусто. Снимите что-нибудь с полки, и оно окажется здесь.</p><button class="btn" type="button" data-close>Вернуться к полкам</button></div>');
+    : '<div class="empty"><img class="cat" src="/assets/cat-bag.webp" width="540" height="718" alt=""><p>В пакете пока пусто. Снимите что-нибудь с полки, и оно окажется здесь.</p><button class="btn" type="button" data-close>Вернуться к полкам</button></div>');
   $('sheetfoot').hidden = !units;
   $('sheetfoot').innerHTML = `<dl class="totals"><dt>Товары</dt><dd>${money(cart.total_price)}</dd><dt>Доставка</dt><dd>${cart.delivery_price ? money(cart.delivery_price) : 'бесплатно'}</dd><dt class="sum">Итого</dt><dd class="sum">${money(cart.total_price + cart.delivery_price)}</dd></dl>` +
     (left ? `<div class="free"><span>Ещё ${plain(left)}, и доставка станет бесплатной</span><progress max="100" value="${share}" aria-label="До бесплатной доставки"></progress></div>` : '') +
