@@ -41,6 +41,9 @@ type Config struct {
 	OutboxInterval   time.Duration
 	KafkaBrokers     []string
 	KafkaTopic       string
+	YooKassaShopID   string
+	YooKassaKey      string
+	PaymentReturnURL string
 }
 
 type GRPC struct {
@@ -79,6 +82,9 @@ func Load() (Config, error) {
 		CartAddr:         os.Getenv("CART_GRPC_ADDR"),
 		KafkaBrokers:     envList("KAFKA_BROKERS"),
 		KafkaTopic:       envOrDefault("KAFKA_TOPIC", "orders.events"),
+		YooKassaShopID:   os.Getenv("YOOKASSA_SHOP_ID"),
+		YooKassaKey:      os.Getenv("YOOKASSA_SECRET_KEY"),
+		PaymentReturnURL: os.Getenv("PAYMENT_RETURN_URL"),
 	}
 	if cfg.JWTSecret == "" {
 		return Config{}, errors.New("JWT_SECRET is required")
@@ -88,6 +94,12 @@ func Load() (Config, error) {
 	}
 	if (cfg.CatalogAddr == "") != (cfg.CartAddr == "") {
 		return Config{}, errors.New("CATALOG_GRPC_ADDR and CART_GRPC_ADDR must be set together")
+	}
+	if (cfg.YooKassaShopID == "") != (cfg.YooKassaKey == "") {
+		return Config{}, errors.New("YOOKASSA_SHOP_ID and YOOKASSA_SECRET_KEY must be set together")
+	}
+	if cfg.YooKassaShopID != "" && cfg.PaymentReturnURL == "" {
+		return Config{}, errors.New("PAYMENT_RETURN_URL is required when YOOKASSA_SHOP_ID is set")
 	}
 
 	var err error

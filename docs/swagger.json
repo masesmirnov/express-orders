@@ -967,6 +967,138 @@
                 }
             }
         },
+        "/api/v1/orders/{id}/payment": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Отдаёт платёж и, пока он не завершён, сверяет статус с ЮKassa.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "payments"
+                ],
+                "summary": "Платёж по заказу",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Идентификатор заказа",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/payment.Payment"
+                        }
+                    },
+                    "400": {
+                        "description": "Некорректный идентификатор",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Нет токена, он повреждён или просрочен",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Заказ или платёж не найден",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "ЮKassa не ответила",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Оплата не настроена",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Создаёт платёж в ЮKassa и возвращает ссылку на её страницу оплаты. Повтор отдаёт тот же платёж, пока он не отменён. Оплатить можно только заказ в статусе new.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "payments"
+                ],
+                "summary": "Оплатить заказ",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Идентификатор заказа",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/payment.Payment"
+                        }
+                    },
+                    "400": {
+                        "description": "Некорректный идентификатор",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Нет токена, он повреждён или просрочен",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Заказ не найден",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Заказ уже не в статусе new",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "ЮKassa не ответила",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Оплата не настроена",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/orders/{id}/status": {
             "patch": {
                 "security": [
@@ -1054,6 +1186,52 @@
                     },
                     "504": {
                         "description": "Запрос не уложился в срок",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/payments/yookassa": {
+            "post": {
+                "description": "Берёт из уведомления только id платежа и спрашивает статус у самой ЮKassa, поэтому поддельное уведомление ничего не меняет. Повторы безопасны.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "payments"
+                ],
+                "summary": "Уведомление ЮKassa",
+                "parameters": [
+                    {
+                        "description": "Уведомление",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.paymentNotification"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK"
+                    },
+                    "400": {
+                        "description": "Некорректный JSON или нет object.id",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "502": {
+                        "description": "ЮKassa не ответила, она пришлёт уведомление ещё раз",
+                        "schema": {
+                            "$ref": "#/definitions/handler.ErrorResponse"
+                        }
+                    },
+                    "503": {
+                        "description": "Оплата не настроена",
                         "schema": {
                             "$ref": "#/definitions/handler.ErrorResponse"
                         }
@@ -1254,6 +1432,24 @@
                 "total_price": {
                     "type": "integer",
                     "example": 17980
+                }
+            }
+        },
+        "handler.paymentNotification": {
+            "type": "object",
+            "properties": {
+                "event": {
+                    "type": "string",
+                    "example": "payment.succeeded"
+                },
+                "object": {
+                    "type": "object",
+                    "properties": {
+                        "id": {
+                            "type": "string",
+                            "example": "2f4e1b9a-000f-5000-8000-1a2b3c4d5e6f"
+                        }
+                    }
                 }
             }
         },
@@ -1493,6 +1689,54 @@
                     "example": "processing"
                 }
             }
+        },
+        "payment.Payment": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "integer",
+                    "example": 509900
+                },
+                "confirmation_url": {
+                    "type": "string",
+                    "example": "https://yoomoney.ru/checkout/payments/v2/contract?orderId=2f4e1b9a-000f-5000-8000-1a2b3c4d5e6f"
+                },
+                "id": {
+                    "type": "string",
+                    "example": "2f4e1b9a-000f-5000-8000-1a2b3c4d5e6f"
+                },
+                "order_id": {
+                    "type": "integer",
+                    "example": 1
+                },
+                "status": {
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/payment.Status"
+                        }
+                    ],
+                    "example": "pending"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "example": "2026-12-03T10:15:00Z"
+                }
+            }
+        },
+        "payment.Status": {
+            "type": "string",
+            "enum": [
+                "pending",
+                "waiting_for_capture",
+                "succeeded",
+                "canceled"
+            ],
+            "x-enum-varnames": [
+                "StatusPending",
+                "StatusWaitingForCapture",
+                "StatusSucceeded",
+                "StatusCanceled"
+            ]
         }
     },
     "securityDefinitions": {

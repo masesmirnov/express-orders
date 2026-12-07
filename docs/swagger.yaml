@@ -103,6 +103,18 @@ definitions:
         example: 17980
         type: integer
     type: object
+  handler.paymentNotification:
+    properties:
+      event:
+        example: payment.succeeded
+        type: string
+      object:
+        properties:
+          id:
+            example: 2f4e1b9a-000f-5000-8000-1a2b3c4d5e6f
+            type: string
+        type: object
+    type: object
   handler.productResponse:
     properties:
       category:
@@ -266,6 +278,40 @@ definitions:
         - $ref: '#/definitions/order.Status'
         example: processing
     type: object
+  payment.Payment:
+    properties:
+      amount:
+        example: 509900
+        type: integer
+      confirmation_url:
+        example: https://yoomoney.ru/checkout/payments/v2/contract?orderId=2f4e1b9a-000f-5000-8000-1a2b3c4d5e6f
+        type: string
+      id:
+        example: 2f4e1b9a-000f-5000-8000-1a2b3c4d5e6f
+        type: string
+      order_id:
+        example: 1
+        type: integer
+      status:
+        allOf:
+        - $ref: '#/definitions/payment.Status'
+        example: pending
+      updated_at:
+        example: "2026-12-03T10:15:00Z"
+        type: string
+    type: object
+  payment.Status:
+    enum:
+    - pending
+    - waiting_for_capture
+    - succeeded
+    - canceled
+    type: string
+    x-enum-varnames:
+    - StatusPending
+    - StatusWaitingForCapture
+    - StatusSucceeded
+    - StatusCanceled
 info:
   contact: {}
   description: 'Заказ продуктов из магазина: каталог с остатками, корзина, оформление
@@ -846,6 +892,93 @@ paths:
       summary: Получить историю статусов заказа
       tags:
       - orders
+  /api/v1/orders/{id}/payment:
+    get:
+      description: Отдаёт платёж и, пока он не завершён, сверяет статус с ЮKassa.
+      parameters:
+      - description: Идентификатор заказа
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/payment.Payment'
+        "400":
+          description: Некорректный идентификатор
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "404":
+          description: Заказ или платёж не найден
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "502":
+          description: ЮKassa не ответила
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "503":
+          description: Оплата не настроена
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Платёж по заказу
+      tags:
+      - payments
+    post:
+      description: Создаёт платёж в ЮKassa и возвращает ссылку на её страницу оплаты.
+        Повтор отдаёт тот же платёж, пока он не отменён. Оплатить можно только заказ
+        в статусе new.
+      parameters:
+      - description: Идентификатор заказа
+        in: path
+        name: id
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/payment.Payment'
+        "400":
+          description: Некорректный идентификатор
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "401":
+          description: Нет токена, он повреждён или просрочен
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "404":
+          description: Заказ не найден
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "409":
+          description: Заказ уже не в статусе new
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "502":
+          description: ЮKassa не ответила
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "503":
+          description: Оплата не настроена
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Оплатить заказ
+      tags:
+      - payments
   /api/v1/orders/{id}/status:
     patch:
       consumes:
@@ -966,6 +1099,37 @@ paths:
       summary: Оформить заказ из корзины
       tags:
       - orders
+  /api/v1/payments/yookassa:
+    post:
+      consumes:
+      - application/json
+      description: Берёт из уведомления только id платежа и спрашивает статус у самой
+        ЮKassa, поэтому поддельное уведомление ничего не меняет. Повторы безопасны.
+      parameters:
+      - description: Уведомление
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handler.paymentNotification'
+      responses:
+        "200":
+          description: OK
+        "400":
+          description: Некорректный JSON или нет object.id
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "502":
+          description: ЮKassa не ответила, она пришлёт уведомление ещё раз
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+        "503":
+          description: Оплата не настроена
+          schema:
+            $ref: '#/definitions/handler.ErrorResponse'
+      summary: Уведомление ЮKassa
+      tags:
+      - payments
   /health:
     get:
       description: Отвечает, пока процесс жив. Зависимости не проверяет.

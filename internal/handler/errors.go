@@ -11,6 +11,7 @@ import (
 	"github.com/masesmirnov/express-orders/internal/cart"
 	"github.com/masesmirnov/express-orders/internal/grpcclient"
 	"github.com/masesmirnov/express-orders/internal/order"
+	"github.com/masesmirnov/express-orders/internal/payment"
 	"github.com/masesmirnov/express-orders/internal/requestid"
 )
 
@@ -44,6 +45,10 @@ const (
 	codeNotReady                = "NOT_READY"
 	codeRequestCancelled        = "REQUEST_CANCELLED"
 	codeTimeout                 = "TIMEOUT"
+	codePaymentsUnavailable     = "PAYMENTS_UNAVAILABLE"
+	codePaymentNotFound         = "PAYMENT_NOT_FOUND"
+	codeOrderNotPayable         = "ORDER_NOT_PAYABLE"
+	codePaymentProvider         = "PAYMENT_PROVIDER_ERROR"
 )
 
 const statusClientClosedRequest = 499
@@ -119,6 +124,17 @@ func (h *common) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusConflict, ErrorResponse{Error: order.ErrTooManyAddresses.Error(), Code: codeTooManyAddresses})
 	case errors.Is(err, order.ErrInvalidStatus):
 		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeInvalidStatus})
+	case errors.Is(err, errMissingPaymentID):
+		writeJSON(w, http.StatusBadRequest, ErrorResponse{Error: err.Error(), Code: codeValidation})
+	case errors.Is(err, payment.ErrDisabled):
+		writeJSON(w, http.StatusServiceUnavailable, ErrorResponse{Error: payment.ErrDisabled.Error(), Code: codePaymentsUnavailable})
+	case errors.Is(err, payment.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, ErrorResponse{Error: payment.ErrNotFound.Error(), Code: codePaymentNotFound})
+	case errors.Is(err, payment.ErrNotPayable):
+		writeJSON(w, http.StatusConflict, ErrorResponse{Error: payment.ErrNotPayable.Error(), Code: codeOrderNotPayable})
+	case errors.Is(err, payment.ErrProvider):
+		h.logger.WarnContext(r.Context(), "payment provider failed", h.errorAttrs(r, err)...)
+		writeJSON(w, http.StatusBadGateway, ErrorResponse{Error: payment.ErrProvider.Error(), Code: codePaymentProvider})
 	case errors.Is(err, order.ErrOrderNotFound):
 		writeJSON(w, http.StatusNotFound, ErrorResponse{Error: order.ErrOrderNotFound.Error(), Code: codeOrderNotFound})
 	case errors.Is(err, order.ErrInvalidStatusTransition):

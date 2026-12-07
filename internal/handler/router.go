@@ -22,6 +22,7 @@ type Pinger interface {
 type Dependencies struct {
 	Orders         *service.OrderService
 	Addresses      *service.AddressService
+	Payments       *service.PaymentService
 	Auth           *auth.Service
 	Tokens         *auth.TokenManager
 	Storage        Pinger
@@ -40,6 +41,7 @@ type ordersHandler struct {
 	common
 	orders    *service.OrderService
 	addresses *service.AddressService
+	payments  *service.PaymentService
 	auth      *auth.Service
 }
 
@@ -48,6 +50,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		common:    common{tokens: deps.Tokens, storage: deps.Storage, logger: deps.Logger},
 		orders:    deps.Orders,
 		addresses: deps.Addresses,
+		payments:  deps.Payments,
 		auth:      deps.Auth,
 	}
 	router := chi.NewRouter()
@@ -67,6 +70,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Use(timeoutMiddleware(deps.RequestTimeout))
 		r.Post("/auth/register", h.register)
 		r.Post("/auth/login", h.login)
+		r.Post("/payments/yookassa", h.paymentNotified)
 		r.Route("/orders", func(r chi.Router) {
 			r.Use(h.authenticate)
 			r.Post("/", h.createOrder)
@@ -75,6 +79,8 @@ func NewRouter(deps Dependencies) http.Handler {
 			r.Get("/{id}", h.getOrder)
 			r.Patch("/{id}/status", h.updateOrderStatus)
 			r.Get("/{id}/history", h.orderHistory)
+			r.Post("/{id}/payment", h.payOrder)
+			r.Get("/{id}/payment", h.orderPayment)
 		})
 		r.Route("/addresses", func(r chi.Router) {
 			r.Use(h.authenticate)
