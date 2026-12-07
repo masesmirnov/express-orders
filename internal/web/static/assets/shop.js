@@ -375,6 +375,7 @@ async function addAddress(form) {
 
 async function placeOrder(form) {
   const submit = form.querySelector('[type="submit"]');
+  let leaving = false;
   submit.disabled = true;
   try {
     const fresh = form.place.value === 'new';
@@ -398,12 +399,18 @@ async function placeOrder(form) {
     checkoutKey = null;
     note = '';
     orders.unshift(order);
+    const started = await api('POST', `/api/v1/orders/${order.id}/payment`).catch((problem) => problem);
+    if (started.status === 'pending') {
+      leaving = true;
+      location.href = started.confirmation_url;
+      return;
+    }
     await Promise.allSettled([loadCatalog(), api('GET', '/api/v1/cart').then(setCart)]);
     drawAll();
     go(`#/order/${order.id}`);
-    await pay(order.id).catch((problem) => { if (problem.code !== 'PAYMENTS_UNAVAILABLE') throw problem; });
+    if (started instanceof Error && started.code !== 'PAYMENTS_UNAVAILABLE') throw started;
   } finally {
-    submit.disabled = false;
+    submit.disabled = leaving;
   }
 }
 
