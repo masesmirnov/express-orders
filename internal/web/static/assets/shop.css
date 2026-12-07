@@ -64,8 +64,6 @@ button { cursor: pointer; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .btn-primary { border-color: transparent; background: var(--color-accent); color: var(--color-accent-ink); }
 .btn-primary:hover { background: var(--color-accent-2); color: var(--color-accent-ink); }
-.has-bag .hero .btn-primary { border-color: var(--color-edge); background: transparent; color: var(--color-ink); }
-.has-bag .hero .btn-primary:hover { background: var(--color-paper-press); }
 
 .sq { display: inline-grid; place-items: center; width: var(--ctl-h); height: var(--ctl-h); padding: 0; border: 0; border-radius: var(--radius-ctl); background: var(--color-ctl); color: var(--color-ink); transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
 .sq:hover { background: var(--color-accent); color: var(--color-accent-ink); }
@@ -119,8 +117,6 @@ button { cursor: pointer; }
 .hero { display: grid; grid-template-rows: auto 1fr; min-height: min(calc(100dvh - var(--top-h) - var(--nav-h)), 50rem); background: var(--color-paper-2); color: var(--color-ink); }
 .lead { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); align-items: end; gap: var(--space-lg) var(--space-xl); padding-top: var(--space-lg); }
 .hero h1 { grid-area: 1 / 1 / 2 / -1; font-size: var(--text-display); line-height: 0.94; letter-spacing: -0.012em; }
-.say { grid-area: 1 / 2; position: relative; z-index: var(--z-base); display: grid; justify-items: start; gap: var(--space-md); margin-bottom: calc(var(--space-xl) * -1 - var(--space-xs)); }
-.say p { font-size: var(--text-lead); max-width: 46ch; }
 .still { display: flex; align-items: flex-end; padding-top: var(--space-2xl); background: var(--color-paper-2); color: var(--color-ink); }
 .still .pic { flex: 1 1 0; min-width: 0; height: auto; margin-inline: calc(var(--space-md) * -1); }
 
@@ -235,8 +231,7 @@ progress::-moz-progress-bar { background: var(--color-ink); border-radius: var(-
 }
 @media (max-width: 79.99rem) {
   .lead { grid-template-columns: minmax(0, 1fr); }
-  .hero h1, .say { grid-area: auto; }
-  .say { margin-bottom: 0; }
+  .hero h1 { grid-area: auto; }
   .still { padding-top: var(--space-lg); }
 }
 @media (max-width: 60rem) {
