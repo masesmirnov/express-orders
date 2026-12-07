@@ -31,14 +31,17 @@ func (s *PaymentService) Pay(ctx context.Context, actor order.Actor, orderID int
 		return payment.Payment{}, err
 	}
 	current, err := s.Get(ctx, actor, orderID)
-	if err == nil && current.Status != payment.StatusCanceled {
-		return current, nil
-	}
 	if err != nil && !errors.Is(err, payment.ErrNotFound) {
 		return payment.Payment{}, err
 	}
+	if current.Status == payment.StatusSucceeded {
+		return current, nil
+	}
 	if found.Status != order.StatusNew {
 		return payment.Payment{}, fmt.Errorf("pay order %d: %w", orderID, payment.ErrNotPayable)
+	}
+	if err == nil && current.Status != payment.StatusCanceled {
+		return current, nil
 	}
 
 	key := fmt.Sprintf("polka-order-%d", orderID)
