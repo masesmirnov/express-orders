@@ -43,13 +43,13 @@ html { scrollbar-color: var(--color-muted) var(--color-paper); scroll-padding-to
 body { margin: 0; background: var(--color-paper); color: var(--color-ink); font-family: var(--font-body); font-size: var(--text-md); line-height: 1.55; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; caret-color: var(--color-ink); }
 ::selection { background: var(--color-accent); color: var(--color-accent-ink); }
 :focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
-a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.16em; }
+a:not(:where(.map *)) { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.16em; }
 h1, h2, h3 { margin: 0; font-family: var(--font-display); font-weight: 800; font-synthesis: none; overflow-wrap: break-word; min-width: 0; text-wrap: balance; }
 h1, h2 { color: var(--color-brand); }
 p { margin: 0; text-wrap: pretty; }
 svg { display: block; }
 [hidden] { display: none !important; }
-button, input, select { font: inherit; color: inherit; }
+button:not(:where(.map *)), input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 .container { width: 100%; max-width: var(--container); margin-inline: auto; padding-inline: var(--gutter); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -284,7 +284,7 @@ body:not([data-view="home"], [data-view="account"]) .dock { visibility: hidden; 
 .view h2 { font-size: 2.25rem; line-height: 1; }
 .view .aisle, .view .aisle:first-child { padding-top: var(--space-xl); }
 .view .aisle h2 { font-size: 2.25rem; padding-bottom: var(--space-md); }
-.view a:not(.btn) { font-weight: 600; }
+.view a:not(.btn, .map *) { font-weight: 600; }
 .stand .bagview { transition: transform var(--dur-short) var(--ease-out); }
 a.stand:hover .bagview { transform: translateY(-4px); }
 .item.out .bagview { opacity: 0.45; }

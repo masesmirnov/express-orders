@@ -428,7 +428,7 @@ async function drawMap(box) {
     };
     const marker = new YMapMarker({ coordinates: MOSCOW, draggable: true, onDragEnd: put }, pin);
     box.hidden = false;
-    const map = new YMap(box, { location: { center: MOSCOW, zoom: 11 }, mode: 'raster', behaviors: ['drag', 'pinchZoom', 'scrollZoom'] });
+    const map = new YMap(box, { location: { center: MOSCOW, zoom: 11 }, mode: 'raster', distributionPosition: 'top left', behaviors: ['drag', 'pinchZoom', 'scrollZoom'] });
     picker.map = map;
     map.addChild(new YMapDefaultSchemeLayer({})).addChild(new YMapDefaultFeaturesLayer({})).addChild(marker)
       .addChild(new YMapListener({ layer: 'any', onFastClick: (object, event) => object?.type !== 'marker' && put(event.coordinates) }));
