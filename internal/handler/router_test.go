@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	_ "github.com/masesmirnov/express-orders/docs"
 	"github.com/masesmirnov/express-orders/internal/auth"
 	"github.com/masesmirnov/express-orders/internal/handler"
 	"github.com/masesmirnov/express-orders/internal/order"
@@ -494,12 +495,16 @@ func TestRequestIDIsGenerated(t *testing.T) {
 	assert.Len(t, response.Header().Get("X-Request-ID"), 36)
 }
 
-func TestSwaggerUI(t *testing.T) {
+func TestAPIDocs(t *testing.T) {
 	t.Parallel()
 
-	response := do(t, newRouter(), http.MethodGet, "/swagger/index.html", "")
+	page := do(t, newRouter(), http.MethodGet, "/swagger/index.html", "")
+	spec := do(t, newRouter(), http.MethodGet, "/swagger/doc.json", "")
 
-	assert.Equal(t, http.StatusOK, response.Code)
+	assert.Equal(t, http.StatusOK, page.Code)
+	assert.Contains(t, page.Body.String(), "/swagger/doc.json")
+	assert.Equal(t, http.StatusOK, spec.Code)
+	assert.Contains(t, spec.Body.String(), `"/api/v1/orders/checkout"`)
 }
 
 func TestAuthentication(t *testing.T) {

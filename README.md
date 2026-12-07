@@ -17,7 +17,7 @@ docker compose up -d --build --wait
 
 - витрина: http://localhost:8080, консоль оператора: http://localhost:8080/console/
 - каталог через API: http://localhost:8080/api/v1/catalog/products
-- Swagger UI: http://localhost:8080/swagger/index.html
+- Документация API (Scalar): http://localhost:8080/swagger/index.html
 - готовность: http://localhost:8080/ready
 - дашборд Grafana: http://localhost:3000
 - трассы в Jaeger: http://localhost:16686
@@ -96,7 +96,7 @@ curl -s $B/api/v1/orders/1/history -H "Authorization: Bearer $TOKEN"
 
 ## API
 
-Все маршруты доступны через шлюз на порту 8080. Подробности и примеры в Swagger UI.
+Все маршруты доступны через шлюз на порту 8080. Подробности и примеры в документации API, запросы можно отправлять прямо со страницы.
 
 | Метод | Путь | Что делает | Доступ |
 |---|---|---|---|

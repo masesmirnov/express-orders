@@ -8,7 +8,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus"
-	httpSwagger "github.com/swaggo/http-swagger/v2"
 
 	"github.com/masesmirnov/express-orders/internal/auth"
 	"github.com/masesmirnov/express-orders/internal/service"
@@ -62,7 +61,8 @@ func NewRouter(deps Dependencies) http.Handler {
 	router.MethodNotAllowed(h.methodNotAllowed)
 	router.Get("/health", h.health)
 	router.Get("/ready", h.ready)
-	router.Get("/swagger/*", httpSwagger.WrapHandler)
+	router.Get("/swagger/index.html", h.apiDocs)
+	router.Get("/swagger/doc.json", h.apiSpec)
 	router.Route("/api/v1", func(r chi.Router) {
 		r.Use(timeoutMiddleware(deps.RequestTimeout))
 		r.Post("/auth/register", h.register)
