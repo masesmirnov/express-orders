@@ -86,6 +86,7 @@ const customer = () => session?.role === 'customer';
 const inBag = (id) => cart.items.find((item) => item.product_id === id)?.quantity || 0;
 const pic = (id) => goods.get(id)?.pic || picture('');
 const pics = (order) => bagPicture(order.items.map((item) => goods.get(item.product_id)?.image || ''));
+const flat = (line) => line?.match(/(?:кв\.?|квартира)\s*№?\s*(\d{1,4}[а-яa-z]?)/i)?.[1];
 const place = (address) => (address.label ? `${address.label}, ${address.line}` : address.line);
 const chosen = () => addresses.find((address) => address.id === Number(localStorage.getItem('address'))) || addresses[0];
 
@@ -597,7 +598,7 @@ function orderView(id) {
   const address = to?.address && [to.address, to.entrance && `подъезд ${to.entrance}`, to.floor && `этаж ${to.floor}`].filter(Boolean).join(', ');
   return `<div class="container view-head"><h1 tabindex="-1" id="o-title"></h1><p id="o-lede"></p><p class="visually-hidden" id="o-live" role="status"></p></div>
   <div class="container trip" id="o-trip">
-    <div class="trip-stage" id="o-stage" role="img"><div class="trip-goods">${order.items.slice(0, 5).map((line) => pic(line.product_id)).join('')}</div><div class="trip-bag">${pics(order)}</div><div class="trip-door">${door}</div></div>
+    <div class="trip-stage" id="o-stage" role="img"><div class="trip-goods">${order.items.slice(0, 5).map((line) => pic(line.product_id)).join('')}</div><div class="trip-bag">${pics(order)}</div><div class="trip-door">${door(flat(to?.address), to?.floor && esc(to.floor))}</div></div>
     <ol class="trip-rail" id="o-rail" aria-label="История статусов"></ol>
   </div>
   <div class="container cols">
